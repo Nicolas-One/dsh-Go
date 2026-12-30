@@ -25,7 +25,7 @@ const USAGE = `usage: dsh-go-agents <command> [--data <dir>]
   relay              status | set <url> [--token <tok>] | on | off [--json]
   devices            list paired devices [--json]
   remote             status | login [--server <url>] [--email <e> --password <p>] [--provider <id>] |
-                     pair [--server <url>] | confirm <code> | hosts | connect <hostId> |
+                     use <url> | pair [--server <url>] | confirm <code> | hosts | connect <hostId> |
                      disconnect [<hostId>] | logout [--json]`;
 // What the runner goes by (lib/service/run.mjs).
 const ALREADY_RUNNING = 3, RESTART = 75;
@@ -193,6 +193,16 @@ const commands = {
       if (state.connectedHostIds?.length) parts.push(`connected=${state.connectedHostIds.join(',')}`);
       if (state.error) parts.push(`error=${state.error}`);
       console.log(parts.join(' '));
+      for (const server of state.servers ?? []) {
+        const who = server.signedIn ? `signed-in ${server.account ?? ''}`.trimEnd() : 'signed-out';
+        console.log(`  ${server.active ? '*' : ' '} ${server.serverUrl}  ${who}`);
+      }
+      return;
+    }
+    if (sub === 'use' && rest.length === 2) {
+      const state = await remoteRequest(dataRoot, { action: 'set-server', serverUrl: arg });
+      if (json) return console.log(JSON.stringify(state));
+      console.log(`server: ${state.serverUrl}${state.account ? ` (${state.account})` : ''}`);
       return;
     }
     if (sub === 'login' && rest.length === 1) {

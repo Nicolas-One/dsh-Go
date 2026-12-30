@@ -182,7 +182,7 @@ final hiveHasCrossDeviceHostsProvider = Provider.autoDispose<bool>((ref) {
   if (hasJoinSsh) return true;
   if (!isDesktop) {
     final relayHosts = ref.watch(
-      relayAccountProvider.select((a) => a.value?.signedIn == true ? a.value!.hosts : const <RelayHost>[]),
+      currentRelayAccountProvider.select((a) => a.value?.signedIn == true ? a.value!.hosts : const <RelayHost>[]),
     );
     if (unmergedRelayHosts(relayHosts, computers).isNotEmpty) return true;
   }
@@ -388,7 +388,7 @@ List<HiveSource> _hiveSources(Ref ref, {required bool across}) {
   final relayHosts = isDesktop
       ? const <RelayHost>[]
       : ref.watch(
-          relayAccountProvider.select((a) => a.value?.signedIn == true ? a.value!.hosts : const <RelayHost>[]),
+          currentRelayAccountProvider.select((a) => a.value?.signedIn == true ? a.value!.hosts : const <RelayHost>[]),
         );
   final otherComputers = [
     for (final computer in computers)

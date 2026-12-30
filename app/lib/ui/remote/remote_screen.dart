@@ -34,6 +34,7 @@ import 'network_details_sheet.dart';
 import 'pairing_page.dart';
 import 'relay_credit.dart';
 import 'relay_login_sheet.dart';
+import 'server_switch_sheet.dart';
 import 'ssh_host_form.dart';
 import 'session_backup_page.dart';
 
@@ -109,7 +110,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     await ref.read(relayAccountProvider.notifier).refresh();
     if (!mounted) return;
-    final account = ref.read(relayAccountProvider).value;
+    final account = ref.read(currentRelayAccountProvider).value;
     // Signed out meanwhile, or the host left the account: the page shows it.
     final now = account?.hostById(host.id);
     if (account == null || !account.signedIn || now == null) return;
@@ -198,7 +199,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
     final readFailed = ref.watch(hostsProvider.select((s) => s.readError != null));
     final active = ref.watch(activeHostProvider);
     final (signedIn, refreshing) = ref.watch(
-      relayAccountProvider.select((a) => (a.value?.signedIn ?? false, a.value?.refreshing ?? false)),
+      currentRelayAccountProvider.select((a) => (a.value?.signedIn ?? false, a.value?.refreshing ?? false)),
     );
     void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
     return AppPage.list(
@@ -324,7 +325,7 @@ class _AccountCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final async = ref.watch(relayAccountProvider);
+    final async = ref.watch(currentRelayAccountProvider);
     final account = async.value ?? const RelayAccountState();
     final user = account.user;
     if (user == null) {
@@ -358,9 +359,24 @@ class _AccountCard extends ConsumerWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: _EdgeTextButton(
-        label: l10n.remoteSignOut,
-        onPressed: () => _confirmLogout(context, ref.read(relayAccountProvider.notifier)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            key: const ValueKey('remote-server-switch'),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 40),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () => showRelayServerSheet(context),
+            child: Text(l10n.remoteServerSwitch),
+          ),
+          _EdgeTextButton(
+            label: l10n.remoteSignOut,
+            onPressed: () => _confirmLogout(context, ref.read(relayAccountProvider.notifier)),
+          ),
+        ],
       ),
     );
   }
@@ -412,7 +428,7 @@ class _ActiveCard extends ConsumerWidget {
     final matchedRelay = computer == null
         ? null
         : ref.watch(
-            relayAccountProvider.select((a) {
+            currentRelayAccountProvider.select((a) {
               final value = a.value;
               if (value == null || !value.signedIn) return null;
               return matchingRelayHost(computer, value.hosts);
@@ -472,7 +488,7 @@ class _ActiveCard extends ConsumerWidget {
                     ? (
                         l10n.remoteSignInAgain,
                         () async {
-                          if (ref.read(relayAccountProvider).value?.user?.provider == 'password') {
+                          if (ref.read(currentRelayAccountProvider).value?.user?.provider == 'password') {
                             final backend = ref.read(relayBackendProvider);
                             final signedIn = await showSelfHostedLogin(
                               context,
@@ -487,7 +503,7 @@ class _ActiveCard extends ConsumerWidget {
                             return;
                           }
                           await ref.read(relayAccountProvider.notifier).login();
-                          if (context.mounted && (ref.read(relayAccountProvider).value?.signedIn ?? false)) reconnect();
+                          if (context.mounted && (ref.read(currentRelayAccountProvider).value?.signedIn ?? false)) reconnect();
                         },
                       )
                     : needsSettings
@@ -507,7 +523,7 @@ class _ActiveCard extends ConsumerWidget {
                             await relayAccount.refresh();
                             if (!context.mounted) return;
                             final freshComputer = ref.read(computersProvider).byId(active.id) ?? computer;
-                            final freshHosts = ref.read(relayAccountProvider).value?.hosts ?? const <RelayHost>[];
+                            final freshHosts = ref.read(currentRelayAccountProvider).value?.hosts ?? const <RelayHost>[];
                             final target =
                                 (freshComputer == null ? null : matchingRelayHost(freshComputer, freshHosts)) ??
                                 matchedRelay;
@@ -631,7 +647,7 @@ class _ComputersSection extends ConsumerWidget {
     final computers = ref.watch(computersProvider.select((s) => s.computers));
     if (computers.isEmpty) return const SizedBox.shrink();
     final relayHosts = ref.watch(
-      relayAccountProvider.select((a) => a.value?.signedIn == true ? a.value!.hosts : const <RelayHost>[]),
+      currentRelayAccountProvider.select((a) => a.value?.signedIn == true ? a.value!.hosts : const <RelayHost>[]),
     );
     final active = ref.watch(activeHostProvider);
     final hasLanOnly = computers.any(
@@ -963,7 +979,7 @@ class _RelayHostsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final account = ref.watch(relayAccountProvider).value ?? const RelayAccountState();
+    final account = ref.watch(currentRelayAccountProvider).value ?? const RelayAccountState();
     final computers = ref.watch(computersProvider.select((s) => s.computers));
     final hosts = unmergedRelayHosts(account.hosts, computers);
     // All DSH Remote hosts are already merged under paired computers: avoid duplicating or showing empty copy.
@@ -1027,6 +1043,7 @@ class _LoginCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final notifier = ref.read(relayAccountProvider.notifier);
+    final savedServers = ref.watch(relayServersProvider);
     return Padding(
       padding: const EdgeInsets.fromLTRB(SettingsMetrics.inset, 12, SettingsMetrics.inset, 12),
       child: Column(
@@ -1081,6 +1098,19 @@ class _LoginCard extends ConsumerWidget {
                   onPressed: account.loggingIn ? null : () => showSelfHostedLogin(context),
                   child: Text(l10n.remoteSelfHostedEmailSignIn),
                 ),
+              ),
+            ),
+          if (available && savedServers.isNotEmpty)
+            Center(
+              child: TextButton(
+                key: const ValueKey('remote-server-switch'),
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.textTertiary,
+                  minimumSize: const Size(0, 36),
+                  textStyle: theme.textTheme.labelMedium,
+                ),
+                onPressed: account.loggingIn ? null : () => showRelayServerSheet(context),
+                child: Text(l10n.remoteServerSwitch),
               ),
             ),
         ],

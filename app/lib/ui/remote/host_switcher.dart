@@ -93,7 +93,7 @@ class HostSheet extends ConsumerWidget {
     final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
     final computers = ref.watch(computersProvider.select((s) => s.computers));
     final onThisComputer = ref.watch(thisHostPlaceProvider) != null;
-    final account = ref.watch(relayAccountProvider).value;
+    final account = ref.watch(currentRelayAccountProvider).value;
     final relayHosts = account?.signedIn == true ? account!.hosts : const <RelayHost>[];
     final unmergedRelays = unmergedRelayHosts(relayHosts, computers);
     final companion = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.companion)));

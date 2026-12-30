@@ -7199,6 +7199,21 @@
   "desktopRemoteInHive": "已加入蜂巢",
   "desktopRemoteActionFailed": "操作没能完成，请稍后重试",
   "desktopRemoteCollapse": "收起",
+  "desktopRemoteSavedServers": "已保存服务端",
+  "desktopRemoteDefaultBadge": "默认",
+  "desktopRemoteServerCurrent": "当前",
+  "desktopRemoteServerSignedIn": "已登录",
+  "desktopRemoteServerSignedOut": "未登录",
+  "desktopRemoteAddServer": "登录其他服务端",
+  "desktopRemoteRemoveServerTitle": "移除服务端「{url}」？",
+  "@desktopRemoteRemoveServerTitle": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemoteRemoveServerBody": "将删除该服务端保存的登录信息，之后需要重新登录",
   "desktopSshTitle": "SSH 主机",
   "desktopSshHint": "直连自有服务器，无需中继，也可免装 DSH",
   "desktopSshLeaveHive": "移出蜂巢",
@@ -16281,6 +16296,13 @@
   },
   "remoteErrRemoveHostUnsupported": "当前服务器暂不支持直接移除设备，请前往网页控制台管理",
   "remoteOpenConsoleShort": "网页控制台",
+  "remoteServerSwitch": "切换服务端",
+  "remoteServerSwitchHelp": "各服务端的登录状态分别保存，切换无需重新登录。",
+  "remoteServerAdd": "添加新服务端",
+  "remoteServerOfficial": "官方服务器",
+  "remoteServerSignedIn": "已登录",
+  "remoteServerSignedOut": "未登录",
+  "remoteServerChecking": "正在检查登录状态…",
   "remotePairEntry": "扫码配对电脑",
   "remotePairTitle": "扫码配对电脑",
   "remotePairSubtitle": "免注册 Remote 账号，不传 DeepSeek 密码或登录凭据",

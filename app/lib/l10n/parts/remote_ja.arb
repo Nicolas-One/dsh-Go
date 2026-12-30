@@ -560,5 +560,12 @@
   "remoteRemoveHostBody": "この端末とホスト間の接続許可を解除します。アカウント内の他の端末には影響しません。再接続する場合は再度ペアリングまたはログインしてください。",
   "remoteHostRemoved": "「{name}」を削除しました",
   "remoteErrRemoveHostUnsupported": "このサーバーはホストの直接削除にまだ対応していません。Web コンソールで管理してください。",
-  "remoteOpenConsoleShort": "Web コンソール"
+  "remoteOpenConsoleShort": "Web コンソール",
+  "remoteServerSwitch": "サーバーを切り替え",
+  "remoteServerSwitchHelp": "サーバーごとにログイン状態を保存します。切り替えても再ログインは不要です。",
+  "remoteServerAdd": "新しいサーバーを追加",
+  "remoteServerOfficial": "公式サーバー",
+  "remoteServerSignedIn": "ログイン済み",
+  "remoteServerSignedOut": "未ログイン",
+  "remoteServerChecking": "ログイン状態を確認中…"
 }

@@ -12842,6 +12842,32 @@ class L10nRu extends L10n {
   String get desktopRemoteCollapse => 'Скрыть';
 
   @override
+  String get desktopRemoteSavedServers => 'Сохранённые серверы';
+
+  @override
+  String get desktopRemoteDefaultBadge => 'По умолчанию';
+
+  @override
+  String get desktopRemoteServerCurrent => 'Текущий';
+
+  @override
+  String get desktopRemoteServerSignedIn => 'Вход выполнен';
+
+  @override
+  String get desktopRemoteServerSignedOut => 'Вход не выполнен';
+
+  @override
+  String get desktopRemoteAddServer => 'Войти на другой сервер';
+
+  @override
+  String desktopRemoteRemoveServerTitle(String url) {
+    return 'Удалить сервер «$url»?';
+  }
+
+  @override
+  String get desktopRemoteRemoveServerBody => 'Сохранённый вход на этот сервер будет удалён; потребуется войти снова';
+
+  @override
   String get desktopSshTitle => 'SSH-хосты';
 
   @override
@@ -28766,6 +28792,28 @@ class L10nRu extends L10n {
 
   @override
   String get remoteOpenConsoleShort => 'Веб-консоль';
+
+  @override
+  String get remoteServerSwitch => 'Сменить сервер';
+
+  @override
+  String get remoteServerSwitchHelp =>
+      'Каждый сервер хранит свой вход отдельно — при переключении не нужно входить заново.';
+
+  @override
+  String get remoteServerAdd => 'Добавить сервер';
+
+  @override
+  String get remoteServerOfficial => 'Официальный сервер';
+
+  @override
+  String get remoteServerSignedIn => 'Вход выполнен';
+
+  @override
+  String get remoteServerSignedOut => 'Вход не выполнен';
+
+  @override
+  String get remoteServerChecking => 'Проверка входа…';
 
   @override
   String get remotePairEntry => 'Сопрячь компьютер по QR';

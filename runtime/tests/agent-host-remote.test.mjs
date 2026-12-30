@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,7 +28,7 @@ import {
   SECURE_FRAGMENT_CHUNK_BYTES, toBase64Url, uuidV7,
 } from '../agent-host/lib/remote/protocol.js';
 import {
-  computePairingProof, computePairingProofKey, normalizeServerUrl, RemoteServerApi,
+  computePairingProof, computePairingProofKey, DEFAULT_REMOTE_SERVER, normalizeServerUrl, RemoteServerApi,
 } from '../agent-host/lib/remote/server-api.js';
 import { startAgentHost } from '../agent-host/lib/server.js';
 import { acceptUpgrade } from '../agent-host/lib/ws.js';
@@ -1978,7 +1978,10 @@ test('ClientHivePool.disconnect/close and RemoteManager.logout abort in-flight p
   await assert.rejects(inflightConnect, { code: 'TRANSPORT_CLOSED' });
   assert.deepEqual(hostA.remote.state().connectedHostIds, []);
   const persisted = JSON.parse(readFileSync(join(rootA, 'remote', 'account.json'), 'utf8'));
-  assert.equal(bLogin.body.hostDeviceId in (persisted.pins ?? {}), false, 'aborted connect must not persist pin');
+  assert.equal(persisted.v, 2);
+  const persistedPins = persisted.servers[mock.state.url]?.pins ?? {};
+  assert.equal(bLogin.body.hostDeviceId in persistedPins, false, 'aborted connect must not persist pin');
+  assert.equal(Object.keys(persistedPins).length, 0, 'no pin entries at all after an aborted connect');
 });
 
 test('HostTunnel stops fail-closed on 4003 CONNECTION_REPLACED and terminal error codes with zero reconnects', TIMEOUT, async t => {
@@ -2554,4 +2557,488 @@ test('RemoteManager removeHost revokes membership host-authoritatively and updat
   assert.equal(after.hosts.some(h => h.id === staleId), false);
   await host.remote.refreshHosts();
   assert.equal(host.remote.state().hosts.some(h => h.id === staleId), false);
+});
+
+test('RemoteManager multi-server profiles: set-server keeps other servers signed in, logout clears only the active profile, profiles survive restart', TIMEOUT, async t => {
+  const undo = cleanup(t);
+  const mockA = createMockRemoteServer({ account: 'alice@example.test', password: 'secret-password-99' });
+  const mockB = createMockRemoteServer({ account: 'bob@example.test', password: 'secret-password-99' });
+  await mockA.start();
+  await mockB.start();
+  undo(() => mockA.close());
+  undo(() => mockB.close());
+
+  const root = mkdtempSync(join(tmpdir(), 'agent-remote-multi-'));
+  undo(() => rmSync(root, { recursive: true, force: true }));
+  const accountFile = join(root, 'remote', 'account.json');
+  const readAccount = () => JSON.parse(readFileSync(accountFile, 'utf8'));
+
+  const host = await startAgentHost({
+    dataRoot: root,
+    gateway: { listen: { host: '127.0.0.1', discoveryPort: null } },
+  });
+  undo(() => host.close());
+  const url = new URL(host.url), token = url.searchParams.get('token');
+  const getState = async () => (await apiGet(url, token, '/dsh-go/v1/remote-account')).body;
+  const post = body => apiPost(url, token, '/dsh-go/v1/remote-account', body);
+  const waitConnected = () => until(async () => (await getState()).status === 'connected');
+
+  // 0. A fresh store ships one active, signed-out default profile.
+  const initial = await getState();
+  assert.equal(initial.serverUrl, DEFAULT_REMOTE_SERVER);
+  assert.equal(initial.activeServerUrl, DEFAULT_REMOTE_SERVER);
+  assert.deepEqual(initial.servers, [{
+    serverUrl: DEFAULT_REMOTE_SERVER, signedIn: false, account: null, provider: null, hostOnly: false, active: true,
+  }]);
+
+  // 1. Sign in to A.
+  const loginA = await post({
+    action: 'login-password', email: 'alice@example.test', password: 'secret-password-99', serverUrl: mockA.state.url,
+  });
+  assert.equal(loginA.status, 200);
+  assert.equal(loginA.body.serverUrl, mockA.state.url);
+  assert.equal(loginA.body.activeServerUrl, mockA.state.url);
+  assert.equal(loginA.body.signedIn, true);
+  assert.equal(loginA.body.account, 'alice@example.test');
+  assert.deepEqual(loginA.body.servers.find(s => s.serverUrl === mockA.state.url), {
+    serverUrl: mockA.state.url, signedIn: true, account: 'alice@example.test', provider: 'password', hostOnly: false, active: true,
+  });
+  assert.equal(loginA.body.servers.find(s => s.serverUrl === DEFAULT_REMOTE_SERVER).signedIn, false);
+  await waitConnected();
+  const hostIdA = loginA.body.hostDeviceId;
+  assert.notEqual(hostIdA, initial.hostDeviceId, 'each profile starts with its own host device identity');
+  const tokensA = readAccount().servers[mockA.state.url].host.tokens;
+  assert.ok(tokensA.accessToken);
+  const devicesOnA = mockA.state.devices.size;
+  assert.equal(devicesOnA, 2, 'host + companion client registered on A');
+
+  // 2. Switch to B: A stays signed in and is NOT revoked; B starts signed out.
+  const toB = await post({ action: 'set-server', serverUrl: mockB.state.url });
+  assert.equal(toB.status, 200);
+  assert.equal(toB.body.serverUrl, mockB.state.url);
+  assert.equal(toB.body.activeServerUrl, mockB.state.url);
+  assert.equal(toB.body.signedIn, false);
+  assert.equal(toB.body.status, 'off');
+  assert.deepEqual(toB.body.servers.find(s => s.serverUrl === mockA.state.url), {
+    serverUrl: mockA.state.url, signedIn: true, account: 'alice@example.test', provider: 'password', hostOnly: false, active: false,
+  });
+  assert.deepEqual(toB.body.servers.find(s => s.serverUrl === mockB.state.url), {
+    serverUrl: mockB.state.url, signedIn: false, account: null, provider: null, hostOnly: false, active: true,
+  });
+  assert.ok([...mockA.state.devices.values()].every(d => d.revoked === false), 'set-server must not revoke A devices');
+  assert.deepEqual(readAccount().servers[mockA.state.url].host.tokens, tokensA);
+  assert.equal(readAccount().activeServerUrl, mockB.state.url);
+  assert.equal(mockA.state.refreshCount, 0);
+
+  // 3. Sign in to B on the same host.
+  const loginB = await post({
+    action: 'login-password', email: 'bob@example.test', password: 'secret-password-99', serverUrl: mockB.state.url,
+  });
+  assert.equal(loginB.body.signedIn, true);
+  assert.equal(loginB.body.account, 'bob@example.test');
+  await waitConnected();
+  const hostIdB = loginB.body.hostDeviceId;
+  assert.notEqual(hostIdB, hostIdA, 'server profiles keep distinct host device identities');
+  const tokensB = readAccount().servers[mockB.state.url].host.tokens;
+  const devicesOnB = mockB.state.devices.size;
+  assert.equal(devicesOnB, 2);
+  const both = (await getState()).servers;
+  assert.equal(both.find(s => s.serverUrl === mockA.state.url).signedIn, true);
+  assert.equal(both.find(s => s.serverUrl === mockB.state.url).signedIn, true);
+  assert.equal(both.find(s => s.serverUrl === mockB.state.url).active, true);
+
+  // 4. Switch back to A: already signed in — tunnel restores without logging in or registering devices again.
+  const backA = await post({ action: 'set-server', serverUrl: mockA.state.url });
+  assert.equal(backA.body.signedIn, true);
+  assert.equal(backA.body.account, 'alice@example.test');
+  assert.equal(backA.body.hostDeviceId, hostIdA, 'switching back reuses A device identity');
+  await waitConnected();
+  assert.equal(mockA.state.devices.size, devicesOnA, 'switching back must not register devices again');
+  assert.equal(mockA.state.refreshCount, 0, 'switching back reuses the saved access token');
+  assert.deepEqual(readAccount().servers[mockA.state.url].host.tokens, tokensA);
+  assert.deepEqual(readAccount().servers[mockB.state.url].host.tokens, tokensB, 'B tokens stay saved');
+  assert.ok([...mockB.state.devices.values()].every(d => d.revoked === false), 'switching away from B must not revoke B');
+
+  // 5. Switch back to B again: still signed in.
+  const backB = await post({ action: 'set-server', serverUrl: mockB.state.url });
+  assert.equal(backB.body.signedIn, true);
+  assert.equal(backB.body.account, 'bob@example.test');
+  assert.equal(backB.body.hostDeviceId, hostIdB);
+  await waitConnected();
+  assert.equal(mockB.state.devices.size, devicesOnB);
+
+  // 6. logout only clears the active profile (B); A remains signed in with its tokens untouched.
+  const loggedOut = await post({ action: 'logout' });
+  assert.equal(loggedOut.status, 200);
+  assert.equal(loggedOut.body.signedIn, false);
+  assert.equal(loggedOut.body.account, null);
+  assert.equal(loggedOut.body.serverUrl, mockB.state.url);
+  assert.equal(loggedOut.body.activeServerUrl, mockB.state.url);
+  assert.notEqual(loggedOut.body.hostDeviceId, hostIdB, 'logout rotates the profile identity for its next sign-in');
+  assert.equal(mockB.state.devices.get(hostIdB)?.revoked, true, 'logout revokes the active profile devices');
+  assert.deepEqual(loggedOut.body.servers.find(s => s.serverUrl === mockA.state.url), {
+    serverUrl: mockA.state.url, signedIn: true, account: 'alice@example.test', provider: 'password', hostOnly: false, active: false,
+  });
+  assert.equal(loggedOut.body.servers.find(s => s.serverUrl === mockB.state.url).signedIn, false);
+  assert.deepEqual(readAccount().servers[mockA.state.url].host.tokens, tokensA, 'logout must not touch other profiles');
+  assert.equal(readAccount().servers[mockB.state.url].signedIn, false);
+  assert.ok([...mockA.state.devices.values()].every(d => d.revoked === false), 'logout must not revoke other profiles');
+
+  // 7. Switch back to A and restart: profiles, active server and A's session persist.
+  const backA2 = await post({ action: 'set-server', serverUrl: mockA.state.url });
+  assert.equal(backA2.body.signedIn, true);
+  assert.equal(backA2.body.hostDeviceId, hostIdA);
+  await waitConnected();
+  assert.equal(mockA.state.devices.size, devicesOnA);
+  await host.close();
+
+  const host2 = await startAgentHost({
+    dataRoot: root,
+    gateway: { listen: { host: '127.0.0.1', discoveryPort: null } },
+  });
+  undo(() => host2.close());
+  const url2 = new URL(host2.url), token2 = url2.searchParams.get('token');
+  await until(async () => (await apiGet(url2, token2, '/dsh-go/v1/remote-account')).body.status === 'connected');
+  const restarted = (await apiGet(url2, token2, '/dsh-go/v1/remote-account')).body;
+  assert.equal(restarted.serverUrl, mockA.state.url);
+  assert.equal(restarted.activeServerUrl, mockA.state.url);
+  assert.equal(restarted.signedIn, true);
+  assert.equal(restarted.account, 'alice@example.test');
+  assert.equal(restarted.hostDeviceId, hostIdA, 'restart restores the active profile identity');
+  assert.deepEqual(restarted.servers.find(s => s.serverUrl === mockA.state.url), {
+    serverUrl: mockA.state.url, signedIn: true, account: 'alice@example.test', provider: 'password', hostOnly: false, active: true,
+  });
+  assert.equal(restarted.servers.find(s => s.serverUrl === mockB.state.url).signedIn, false);
+  assert.equal(restarted.servers.find(s => s.serverUrl === DEFAULT_REMOTE_SERVER).signedIn, false);
+  assert.equal(mockA.state.devices.size, devicesOnA, 'restart must not re-register the active profile');
+  assert.equal(readAccount().v, 2);
+  assert.equal(readAccount().activeServerUrl, mockA.state.url);
+
+  // 8. CLI status lists every saved server and marks the active one; `remote use` switches profiles.
+  const { stdout: statusOut } = await execFileAsync(process.execPath, [CLI, 'remote', 'status', '--data', root], { timeout: 10_000 });
+  assert.ok(statusOut.includes(`* ${mockA.state.url}  signed-in alice@example.test`), `status marks the active signed-in server: ${statusOut}`);
+  assert.ok(statusOut.includes(`  ${mockB.state.url}  signed-out`), `status lists the signed-out server: ${statusOut}`);
+  const { stdout: useOut } = await execFileAsync(process.execPath, [CLI, 'remote', 'use', mockB.state.url, '--data', root], { timeout: 10_000 });
+  assert.equal(useOut.trim(), `server: ${mockB.state.url}`);
+  const afterUse = (await apiGet(url2, token2, '/dsh-go/v1/remote-account')).body;
+  assert.equal(afterUse.serverUrl, mockB.state.url);
+  assert.equal(afterUse.signedIn, false);
+  assert.equal(afterUse.servers.find(s => s.serverUrl === mockA.state.url).signedIn, true);
+});
+
+test('RemoteManager remove-server drops one profile, revokes best-effort, and falls back when the active profile is removed', TIMEOUT, async t => {
+  const undo = cleanup(t);
+  const mockA = createMockRemoteServer({ account: 'alice@example.test', password: 'secret-password-99' });
+  const mockB = createMockRemoteServer({ account: 'bob@example.test', password: 'secret-password-99' });
+  await mockA.start();
+  await mockB.start();
+  undo(() => mockA.close());
+  undo(() => mockB.close());
+
+  const root = mkdtempSync(join(tmpdir(), 'agent-remote-remove-server-'));
+  undo(() => rmSync(root, { recursive: true, force: true }));
+  const accountFile = join(root, 'remote', 'account.json');
+  const readAccount = () => JSON.parse(readFileSync(accountFile, 'utf8'));
+
+  const host = await startAgentHost({
+    dataRoot: root,
+    gateway: { listen: { host: '127.0.0.1', discoveryPort: null } },
+  });
+  undo(() => host.close());
+  const url = new URL(host.url), token = url.searchParams.get('token');
+  const getState = async () => (await apiGet(url, token, '/dsh-go/v1/remote-account')).body;
+  const post = body => apiPost(url, token, '/dsh-go/v1/remote-account', body);
+  const waitConnected = () => until(async () => (await getState()).status === 'connected');
+
+  const loginA = await post({ action: 'login-password', email: 'alice@example.test', password: 'secret-password-99', serverUrl: mockA.state.url });
+  await waitConnected();
+  const hostIdA = loginA.body.hostDeviceId;
+  const tokensA = readAccount().servers[mockA.state.url].host.tokens;
+  const devicesOnA = mockA.state.devices.size;
+  const loginB = await post({ action: 'login-password', email: 'bob@example.test', password: 'secret-password-99', serverUrl: mockB.state.url });
+  await waitConnected();
+  const hostIdB = loginB.body.hostDeviceId;
+  await post({ action: 'set-server', serverUrl: mockA.state.url });
+  await waitConnected();
+  assert.equal((await getState()).serverUrl, mockA.state.url);
+
+  // 1. Removing a non-active signed-in profile revokes its own devices, keeps the active session online.
+  const removedB = await post({ action: 'remove-server', serverUrl: mockB.state.url });
+  assert.equal(removedB.status, 200);
+  assert.equal(removedB.body.serverUrl, mockA.state.url);
+  assert.equal(removedB.body.signedIn, true);
+  assert.equal(mockB.state.devices.get(hostIdB)?.revoked, true, 'removed signed-in profile has its devices revoked');
+  assert.equal(removedB.body.servers.some(s => s.serverUrl === mockB.state.url), false);
+  assert.equal(removedB.body.servers.find(s => s.serverUrl === mockA.state.url).active, true);
+  assert.equal((await getState()).status, 'connected', 'removing a non-active profile keeps the active tunnel online');
+  assert.deepEqual(readAccount().servers[mockA.state.url].host.tokens, tokensA);
+  assert.ok([...mockA.state.devices.values()].every(d => d.revoked === false), 'removing B must not revoke A');
+
+  // 2. Removing an unknown server is a no-op.
+  const before = await getState();
+  const noop = await post({ action: 'remove-server', serverUrl: mockB.state.url });
+  assert.equal(noop.status, 200);
+  assert.deepEqual(noop.body.servers, before.servers);
+
+  // 3. Sign in to B again (fresh profile), then remove the ACTIVE signed-in server B.
+  const reloginB = await post({ action: 'login-password', email: 'bob@example.test', password: 'secret-password-99', serverUrl: mockB.state.url });
+  assert.equal(reloginB.body.signedIn, true);
+  await waitConnected();
+  const hostIdB2 = reloginB.body.hostDeviceId;
+  assert.notEqual(hostIdB2, hostIdB, 'a removed profile signs in with a fresh identity');
+  const removedActive = await post({ action: 'remove-server', serverUrl: mockB.state.url });
+  assert.equal(removedActive.status, 200);
+  assert.equal(removedActive.body.serverUrl, DEFAULT_REMOTE_SERVER, 'falls back to the default server profile');
+  assert.equal(removedActive.body.activeServerUrl, DEFAULT_REMOTE_SERVER);
+  assert.equal(removedActive.body.signedIn, false);
+  assert.equal(removedActive.body.status, 'off');
+  assert.equal(mockB.state.devices.get(hostIdB2)?.revoked, true, 'removing the active signed-in profile revokes its devices');
+  assert.equal(removedActive.body.servers.some(s => s.serverUrl === mockB.state.url), false);
+  assert.equal(removedActive.body.servers.find(s => s.serverUrl === mockA.state.url).signedIn, true);
+  assert.equal(removedActive.body.servers.find(s => s.serverUrl === DEFAULT_REMOTE_SERVER).active, true);
+
+  // 4. If revoking an unreachable server fails, local removal still succeeds and switches away.
+  const reloginB2 = await post({ action: 'login-password', email: 'bob@example.test', password: 'secret-password-99', serverUrl: mockB.state.url });
+  assert.equal(reloginB2.body.signedIn, true);
+  await waitConnected();
+  assert.equal((await getState()).serverUrl, mockB.state.url);
+  await mockB.close(); // server gone: the best-effort revoke cannot reach it
+  const removedDead = await post({ action: 'remove-server', serverUrl: mockB.state.url });
+  assert.equal(removedDead.status, 200);
+  assert.equal(removedDead.body.serverUrl, DEFAULT_REMOTE_SERVER);
+  assert.equal(removedDead.body.servers.some(s => s.serverUrl === mockB.state.url), false);
+  assert.equal(removedDead.body.servers.find(s => s.serverUrl === mockA.state.url).signedIn, true);
+
+  // 5. Removing the active default profile falls back to the remaining signed-in profile A and restores its tunnel.
+  const removedDefault = await post({ action: 'remove-server', serverUrl: DEFAULT_REMOTE_SERVER });
+  assert.equal(removedDefault.status, 200);
+  assert.equal(removedDefault.body.serverUrl, mockA.state.url);
+  assert.equal(removedDefault.body.activeServerUrl, mockA.state.url);
+  assert.equal(removedDefault.body.signedIn, true);
+  assert.equal(removedDefault.body.account, 'alice@example.test');
+  assert.equal(removedDefault.body.servers.some(s => s.serverUrl === DEFAULT_REMOTE_SERVER), false);
+  assert.deepEqual(removedDefault.body.servers.map(s => s.serverUrl), [mockA.state.url]);
+  await waitConnected();
+  assert.equal(mockA.state.devices.size, devicesOnA, 'falling back to A restores its saved session without re-login');
+  assert.deepEqual(readAccount().servers[mockA.state.url].host.tokens, tokensA);
+  assert.deepEqual(Object.keys(readAccount().servers), [mockA.state.url]);
+  assert.equal(mockA.state.devices.get(hostIdA)?.revoked, false);
+});
+
+test('RemoteManager migrates account.json v1 to a v2 single-server profile with pins preserved', TIMEOUT, async t => {
+  const undo = cleanup(t);
+  const mock = createMockRemoteServer();
+  await mock.start();
+  undo(() => mock.close());
+
+  const root = mkdtempSync(join(tmpdir(), 'agent-remote-migrate-v1-'));
+  undo(() => rmSync(root, { recursive: true, force: true }));
+  const accountFile = join(root, 'remote', 'account.json');
+
+  const host1 = await startAgentHost({
+    dataRoot: root,
+    gateway: { listen: { host: '127.0.0.1', discoveryPort: null } },
+  });
+  undo(() => host1.close());
+  const url1 = new URL(host1.url), token1 = url1.searchParams.get('token');
+  const login = await apiPost(url1, token1, '/dsh-go/v1/remote-account', {
+    action: 'login-password', email: 'alice@example.test', password: 'secret-password-99', serverUrl: mock.state.url,
+  });
+  assert.equal(login.body.signedIn, true);
+  await until(async () => (await apiGet(url1, token1, '/dsh-go/v1/remote-account')).body.status === 'connected');
+  const hostDeviceId = login.body.hostDeviceId;
+  await host1.close();
+
+  // Rewrite the persisted v2 file into the legacy v1 single-server shape, with a top-level pin.
+  const v2 = JSON.parse(readFileSync(accountFile, 'utf8'));
+  assert.equal(v2.v, 2);
+  const profile = v2.servers[mock.state.url];
+  const pinnedId = uuidV7();
+  const pinnedKey = toBase64Url(generateKey().publicKey);
+  const v1 = {
+    v: 1,
+    serverUrl: mock.state.url,
+    signedIn: profile.signedIn,
+    account: profile.account,
+    provider: profile.provider,
+    hostOnly: profile.hostOnly,
+    host: profile.host,
+    client: profile.client,
+    pins: { [pinnedId]: { identityKey: pinnedKey, name: 'Pinned Sibling', pinnedAt: 1720000000000 } },
+  };
+  writeFileSync(accountFile, JSON.stringify(v1, null, 2));
+
+  const host2 = await startAgentHost({
+    dataRoot: root,
+    gateway: { listen: { host: '127.0.0.1', discoveryPort: null } },
+  });
+  undo(() => host2.close());
+  const url2 = new URL(host2.url), token2 = url2.searchParams.get('token');
+  await until(async () => (await apiGet(url2, token2, '/dsh-go/v1/remote-account')).body.status === 'connected');
+  const state = (await apiGet(url2, token2, '/dsh-go/v1/remote-account')).body;
+  assert.equal(state.signedIn, true);
+  assert.equal(state.serverUrl, mock.state.url);
+  assert.equal(state.activeServerUrl, mock.state.url);
+  assert.equal(state.hostDeviceId, hostDeviceId, 'migrated profile keeps its device identity');
+  assert.deepEqual(state.servers.map(s => s.serverUrl), [mock.state.url]);
+  assert.equal(mock.state.refreshCount, 0, 'migrated tokens are reused without refreshing');
+
+  const migrated = JSON.parse(readFileSync(accountFile, 'utf8'));
+  assert.equal(migrated.v, 2, 'v1 account.json is rewritten as v2');
+  assert.equal(migrated.activeServerUrl, mock.state.url);
+  assert.equal('serverUrl' in migrated, false);
+  assert.equal('pins' in migrated, false);
+  assert.deepEqual(Object.keys(migrated.servers), [mock.state.url]);
+  const migratedProfile = migrated.servers[mock.state.url];
+  assert.equal(migratedProfile.serverUrl, mock.state.url);
+  assert.equal(migratedProfile.signedIn, true);
+  assert.equal(migratedProfile.host.deviceId, hostDeviceId);
+  assert.equal(migratedProfile.host.tokens.accessToken, profile.host.tokens.accessToken, 'migrated tokens are preserved');
+  assert.equal(migratedProfile.pins[pinnedId].identityKey, pinnedKey, 'v1 top-level pins move into the profile');
+});
+
+test('RemoteManager scopes host pins to the active server profile', TIMEOUT, async t => {
+  const undo = cleanup(t);
+  const mockA = createMockRemoteServer({ account: 'alice@example.test', password: 'secret-password-99' });
+  const mockB = createMockRemoteServer({ account: 'bob@example.test', password: 'secret-password-99' });
+  await mockA.start();
+  await mockB.start();
+  undo(() => mockA.close());
+  undo(() => mockB.close());
+
+  // A sibling host online on server B to connect to.
+  const siblingRoot = mkdtempSync(join(tmpdir(), 'agent-pins-sibling-'));
+  undo(() => rmSync(siblingRoot, { recursive: true, force: true }));
+  const sibling = await startAgentHost({
+    dataRoot: siblingRoot,
+    gateway: { name: 'pins-sibling-b', listen: { host: '127.0.0.1', discoveryPort: null } },
+  });
+  undo(() => sibling.close());
+  const siblingUrl = new URL(sibling.url), siblingToken = siblingUrl.searchParams.get('token');
+  const siblingLogin = await apiPost(siblingUrl, siblingToken, '/dsh-go/v1/remote-account', {
+    action: 'login-password', email: 'bob@example.test', password: 'secret-password-99', serverUrl: mockB.state.url,
+  });
+  assert.equal(siblingLogin.body.signedIn, true);
+  await until(async () => (await apiGet(siblingUrl, siblingToken, '/dsh-go/v1/remote-account')).body.status === 'connected');
+  const siblingHostId = siblingLogin.body.hostDeviceId;
+  const siblingKey = siblingLogin.body.hostIdentityKey;
+
+  const root = mkdtempSync(join(tmpdir(), 'agent-pins-profile-'));
+  undo(() => rmSync(root, { recursive: true, force: true }));
+  const accountFile = join(root, 'remote', 'account.json');
+  const host = await startAgentHost({
+    dataRoot: root,
+    gateway: { name: 'pins-profile-host', listen: { host: '127.0.0.1', discoveryPort: null } },
+  });
+  const url = new URL(host.url), token = url.searchParams.get('token');
+  const getState = async () => (await apiGet(url, token, '/dsh-go/v1/remote-account')).body;
+  await apiPost(url, token, '/dsh-go/v1/remote-account', {
+    action: 'login-password', email: 'alice@example.test', password: 'secret-password-99', serverUrl: mockA.state.url,
+  });
+  await until(async () => (await getState()).status === 'connected');
+  await apiPost(url, token, '/dsh-go/v1/remote-account', {
+    action: 'login-password', email: 'bob@example.test', password: 'secret-password-99', serverUrl: mockB.state.url,
+  });
+  await until(async () => (await getState()).status === 'connected');
+  await host.close();
+
+  // Give profile A a stale pin for the sibling and leave profile B without one, with B active.
+  const wrongKey = toBase64Url(generateKey().publicKey);
+  const account = JSON.parse(readFileSync(accountFile, 'utf8'));
+  account.activeServerUrl = mockB.state.url;
+  account.servers[mockA.state.url].pins = { [siblingHostId]: { identityKey: wrongKey, name: 'Stale A Pin', pinnedAt: 1 } };
+  account.servers[mockB.state.url].pins = {};
+  writeFileSync(accountFile, JSON.stringify(account, null, 2));
+
+  const host2 = await startAgentHost({
+    dataRoot: root,
+    gateway: { name: 'pins-profile-host', listen: { host: '127.0.0.1', discoveryPort: null } },
+  });
+  undo(() => host2.close());
+  const url2 = new URL(host2.url), token2 = url2.searchParams.get('token');
+  const state2 = async () => (await apiGet(url2, token2, '/dsh-go/v1/remote-account')).body;
+  const post2 = body => apiPost(url2, token2, '/dsh-go/v1/remote-account', body);
+  await until(async () => (await state2()).status === 'connected');
+
+  // B has no pin for the sibling: A's stale pin must not apply, and the fresh pin lands in B's profile only.
+  const connected = await post2({ action: 'connect-host', hostId: siblingHostId });
+  assert.equal(connected.status, 200);
+  assert.ok(connected.body.connectedHostIds.includes(siblingHostId));
+  const afterPin = JSON.parse(readFileSync(accountFile, 'utf8'));
+  assert.equal(afterPin.servers[mockB.state.url].pins[siblingHostId].identityKey, siblingKey, 'pin is written into the active profile');
+  assert.equal(afterPin.servers[mockA.state.url].pins[siblingHostId].identityKey, wrongKey, 'other profile pins stay untouched');
+
+  // Switching to A drops B's sibling tunnel and keeps each profile's pins separate.
+  const switched = await post2({ action: 'set-server', serverUrl: mockA.state.url });
+  assert.deepEqual(switched.body.connectedHostIds, [], 'switching profiles drops sibling tunnels of the previous server');
+  await assert.rejects(host2.remote.connectHost(siblingHostId));
+  const afterA = JSON.parse(readFileSync(accountFile, 'utf8'));
+  assert.equal(afterA.servers[mockA.state.url].pins[siblingHostId].identityKey, wrongKey);
+  assert.equal(afterA.servers[mockB.state.url].pins[siblingHostId].identityKey, siblingKey);
+});
+
+test('RemoteManager login-2fa with a different serverUrl switches profile without logging out the previous server, and switching cancels pending OAuth/pairing', TIMEOUT, async t => {
+  const undo = cleanup(t);
+  const mockA = createMockRemoteServer({ account: 'alice@example.test', password: 'secret-password-99', require2fa: true });
+  const mockB = createMockRemoteServer({ account: 'bob@example.test', password: 'secret-password-99' });
+  await mockA.start();
+  await mockB.start();
+  undo(() => mockA.close());
+  undo(() => mockB.close());
+
+  const root = mkdtempSync(join(tmpdir(), 'agent-remote-login2fa-switch-'));
+  undo(() => rmSync(root, { recursive: true, force: true }));
+  const host = await startAgentHost({
+    dataRoot: root,
+    gateway: { listen: { host: '127.0.0.1', discoveryPort: null } },
+    remote: { oauthPollMs: 25, pairingPollMs: 25 },
+  });
+  undo(() => host.close());
+  const url = new URL(host.url), token = url.searchParams.get('token');
+  const getState = async () => (await apiGet(url, token, '/dsh-go/v1/remote-account')).body;
+  const post = body => apiPost(url, token, '/dsh-go/v1/remote-account', body);
+  const waitConnected = () => until(async () => (await getState()).status === 'connected');
+
+  // Sign in to B first, then start a password login against A (2FA challenge) without logging B out.
+  const loginB = await post({
+    action: 'login-password', email: 'bob@example.test', password: 'secret-password-99', serverUrl: mockB.state.url,
+  });
+  assert.equal(loginB.body.signedIn, true);
+  await waitConnected();
+  const hostIdB = loginB.body.hostDeviceId;
+  const step1 = await post({
+    action: 'login-password', email: 'alice@example.test', password: 'secret-password-99', serverUrl: mockA.state.url,
+  });
+  assert.equal(step1.body.needs2fa, true);
+  const afterStep1 = await getState();
+  assert.equal(afterStep1.serverUrl, mockA.state.url, 'login-password switches to the target server before the challenge');
+  assert.equal(afterStep1.signedIn, false);
+  assert.equal(afterStep1.servers.find(s => s.serverUrl === mockB.state.url).signedIn, true, 'switching to A must not log B out');
+  assert.ok([...mockB.state.devices.values()].every(d => d.revoked === false), 'switching to A must not revoke B');
+
+  // Move the active server back to B, then finish A's 2FA with serverUrl: the host switches back to A and signs in.
+  await post({ action: 'set-server', serverUrl: mockB.state.url });
+  const step2 = await post({
+    action: 'login-2fa', challengeToken: step1.body.challengeToken, code: '654321', serverUrl: mockA.state.url,
+  });
+  assert.equal(step2.status, 200);
+  assert.equal(step2.body.signedIn, true);
+  assert.equal(step2.body.serverUrl, mockA.state.url);
+  assert.equal(step2.body.account, 'alice@example.test');
+  await waitConnected();
+  const afterStep2 = await getState();
+  assert.equal(afterStep2.servers.find(s => s.serverUrl === mockB.state.url).signedIn, true, 'B stays signed in after 2FA on A');
+  assert.equal(mockB.state.devices.get(hostIdB)?.revoked, false);
+
+  // Switching away cancels an in-flight OAuth QR flow and pairing session on the previous server.
+  const oauth = await host.remote.startOAuth({ providerId: 'github' });
+  assert.ok(oauth.oauth?.loginUrl);
+  await host.remote.startPairing();
+  assert.ok(host.remote.state().pairing);
+  const switched = await post({ action: 'set-server', serverUrl: mockB.state.url });
+  assert.equal(switched.body.oauth, null, 'set-server cancels in-flight OAuth');
+  assert.equal(switched.body.pairing, null, 'set-server cancels in-flight pairing');
+  assert.equal(switched.body.signedIn, true);
+  assert.equal(switched.body.account, 'bob@example.test');
+  await waitConnected();
 });

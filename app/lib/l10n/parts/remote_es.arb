@@ -560,5 +560,12 @@
   "remoteRemoveHostBody": "Esto revoca la autorización entre este dispositivo y el host sin afectar a otros dispositivos de tu cuenta. Podrás volver a emparejar o iniciar sesión más adelante.",
   "remoteHostRemoved": "Se quitó «{name}»",
   "remoteErrRemoveHostUnsupported": "Este servidor aún no admite quitar hosts directamente. Adminístralo en la consola web.",
-  "remoteOpenConsoleShort": "Consola web"
+  "remoteOpenConsoleShort": "Consola web",
+  "remoteServerSwitch": "Cambiar servidor",
+  "remoteServerSwitchHelp": "Cada servidor guarda su propia sesión, así que cambiar no cierra la sesión.",
+  "remoteServerAdd": "Añadir servidor",
+  "remoteServerOfficial": "Servidor oficial",
+  "remoteServerSignedIn": "Sesión iniciada",
+  "remoteServerSignedOut": "Sin sesión iniciada",
+  "remoteServerChecking": "Comprobando sesión…"
 }

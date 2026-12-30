@@ -20,6 +20,7 @@ import '../../ui/theme/app_icons.dart';
 import '../../ui/theme/theme.dart';
 import '../this_computer.dart';
 import 'desktop_bits.dart';
+import 'remote_server_list.dart';
 
 class RemoteAccountCard extends ConsumerStatefulWidget {
   const RemoteAccountCard({super.key, required this.account});
@@ -455,6 +456,70 @@ class _RemoteAccountCardState extends ConsumerState<RemoteAccountCard> {
     }
   }
 
+  static String _activeServer(RemoteAccountState account) =>
+      account.activeServerUrl.isNotEmpty ? account.activeServerUrl : account.serverUrl;
+
+  /// Switches to a saved server without signing out of the one in use.
+  Future<void> _switchServer(RemoteAccountServer target) async {
+    if (_busy || target.serverUrl == _activeServer(widget.account)) return;
+    setState(() {
+      _busy = true;
+      _serverError = null;
+      _actionError = null;
+    });
+    try {
+      await ref.read(thisComputerProvider.notifier).remoteSetServer(target.serverUrl);
+      if (!mounted) return;
+      _serverController.text = target.serverUrl;
+      _twoFaController.clear();
+      _pairCodeController.clear();
+      setState(() {
+        _twoFaChallenge = null;
+        _twoFaMessage = null;
+        _expanded = false;
+        _providersLoaded = false;
+        _providers = const [];
+        _supportsPairing = false;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _actionError = _friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _removeServer(RemoteAccountServer server) async {
+    if (_busy) return;
+    final l10n = context.l10n;
+    final sure = await showAppDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(l10n.desktopRemoteRemoveServerTitle(server.serverUrl)),
+        content: Text(l10n.desktopRemoteRemoveServerBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: DshColors.of(dialog).danger),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(l10n.desktopRemove),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _actionError = null;
+    });
+    try {
+      await ref.read(thisComputerProvider.notifier).remoteRemoveServer(server.serverUrl);
+    } catch (error) {
+      if (mounted) setState(() => _actionError = _friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   String _friendlyError(Object error) {
     if (error is DshHttpException && error.message.trim().isNotEmpty) {
       return error.message;
@@ -585,6 +650,15 @@ class _RemoteAccountCardState extends ConsumerState<RemoteAccountCard> {
           l10n.desktopRemoteAccountHint,
           style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary, height: 1.45),
         ),
+        if (savedRemoteServers(account).isNotEmpty) ...[
+          const SizedBox(height: 10),
+          RemoteServerList(
+            account: account,
+            busy: _busy,
+            onSelect: (server) => unawaited(_switchServer(server)),
+            onRemove: (server) => unawaited(_removeServer(server)),
+          ),
+        ],
         if (!showPanel && account.error != null && account.error!.isNotEmpty) ...[
           const SizedBox(height: 8),
           _ErrorLine(text: account.error!),
@@ -1055,6 +1129,19 @@ class _RemoteAccountCardState extends ConsumerState<RemoteAccountCard> {
             ),
           ],
         ),
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: RemoteServerList(
+            account: account,
+            busy: _busy,
+            onSelect: (server) => unawaited(_switchServer(server)),
+            onRemove: (server) => unawaited(_removeServer(server)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: _buildAddServerPanel(context),
+        ),
         if ((_actionError ?? account.error) case final err? when err.isNotEmpty) ...[
           const SizedBox(height: 8),
           _ErrorLine(key: const ValueKey('devices-remote-error'), text: err),
@@ -1122,6 +1209,74 @@ class _RemoteAccountCardState extends ConsumerState<RemoteAccountCard> {
               ],
             ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildAddServerPanel(BuildContext context) {
+    final l10n = context.l10n, theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: DesktopHover(
+            key: const ValueKey('devices-remote-add-server'),
+            onTap: _busy ? null : _toggleExpand,
+            semanticLabel: l10n.desktopRemoteAddServer,
+            borderRadius: AppShape.radiusSm,
+            cursor: SystemMouseCursors.click,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(AppIcons.add, size: 14, color: theme.colorScheme.primary),
+                  const SizedBox(width: 4),
+                  Text(
+                    l10n.desktopRemoteAddServer,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        ExpandReveal(
+          open: _expanded,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('devices-remote-server-input'),
+                    controller: _serverController,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    style: AppType.mono(size: 13),
+                    onChanged: (_) {
+                      if (_serverError != null) setState(() => _serverError = null);
+                    },
+                    onSubmitted: (_) => unawaited(_applyServer()),
+                    decoration: _fieldDecoration(context, hint: defaultRelayServer, error: _serverError),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonal(
+                  key: const ValueKey('devices-remote-server-apply'),
+                  onPressed: _busy ? null : () => unawaited(_applyServer()),
+                  child: Text(l10n.desktopRemoteServerApply),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

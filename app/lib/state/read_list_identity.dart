@@ -222,7 +222,7 @@ final readListIdentityProvider = Provider<ReadListIdentity?>((ref) {
       final resolved = ref.watch(_resolvedDirectoriesProvider).observe(config.digest, connection);
       return ReadListIdentity.of([config.digest, resolved]);
     case HostKind.relay:
-      final account = ref.watch(relayAccountProvider);
+      final account = ref.watch(currentRelayAccountProvider);
       if (account.isLoading || account.hasError) return null;
       final state = account.value;
       final host = state?.hostById(selected.id);

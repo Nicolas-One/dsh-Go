@@ -303,6 +303,21 @@
   "desktopRemoteInHive": "已加入蜂巢",
   "desktopRemoteActionFailed": "操作没能完成，请稍后重试",
   "desktopRemoteCollapse": "收起",
+  "desktopRemoteSavedServers": "已保存服务端",
+  "desktopRemoteDefaultBadge": "默认",
+  "desktopRemoteServerCurrent": "当前",
+  "desktopRemoteServerSignedIn": "已登录",
+  "desktopRemoteServerSignedOut": "未登录",
+  "desktopRemoteAddServer": "登录其他服务端",
+  "desktopRemoteRemoveServerTitle": "移除服务端「{url}」？",
+  "@desktopRemoteRemoveServerTitle": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemoteRemoveServerBody": "将删除该服务端保存的登录信息，之后需要重新登录",
   "desktopSshTitle": "SSH 主机",
   "desktopSshHint": "直连自有服务器，无需中继，也可免装 DSH",
   "desktopSshLeaveHive": "移出蜂巢",

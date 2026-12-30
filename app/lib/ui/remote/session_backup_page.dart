@@ -49,7 +49,7 @@ class _SessionBackupPageState extends ConsumerState<SessionBackupPage> {
   Future<BackupPeer> _peer() async {
     final selected = ref.read(activeHostProvider);
     final backend = ref.read(relayBackendProvider);
-    final host = ref.read(relayAccountProvider).value?.hostById(selected.id);
+    final host = ref.read(currentRelayAccountProvider).value?.hostById(selected.id);
     if (backend is! DshRemoteRelayBackend || selected.kind != HostKind.relay || host?.fingerprint == null) {
       throw StateError('BACKUP_HOST_UNAVAILABLE');
     }

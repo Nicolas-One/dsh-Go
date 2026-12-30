@@ -61,9 +61,29 @@ void main() {
           ],
           'connectedHostId': 'host-2',
           'connectedHostIds': ['host-2'],
+          'activeServerUrl': 'https://dsh.r2049.cn',
+          'servers': [
+            {
+              'serverUrl': 'https://dsh.r2049.cn',
+              'signedIn': true,
+              'account': 'alice@example.test',
+              'provider': 'github',
+              'hostOnly': false,
+              'active': true,
+            },
+            {
+              'serverUrl': 'https://self.example.test',
+              'signedIn': false,
+              'account': null,
+              'provider': null,
+              'hostOnly': false,
+              'active': false,
+            },
+          ],
         });
 
         expect(state.serverUrl, 'https://dsh.r2049.cn');
+        expect(state.activeServerUrl, 'https://dsh.r2049.cn');
         expect(state.signedIn, isTrue);
         expect(state.account, 'alice@example.test');
         expect(state.provider, 'github');
@@ -99,10 +119,22 @@ void main() {
         expect(state.hosts.last.connected, isFalse);
         expect(state.connectedHostId, 'host-2');
         expect(state.connectedHostIds, ['host-2']);
+        expect(state.servers, const [
+          RemoteAccountServer(
+            serverUrl: 'https://dsh.r2049.cn',
+            signedIn: true,
+            account: 'alice@example.test',
+            provider: 'github',
+            hostOnly: false,
+            active: true,
+          ),
+          RemoteAccountServer(serverUrl: 'https://self.example.test'),
+        ]);
       }
 
       final fallback = RemoteAccountState.fromJson({'status': 'future-status'});
       expect(fallback.serverUrl, '');
+      expect(fallback.activeServerUrl, '');
       expect(fallback.signedIn, isFalse);
       expect(fallback.hostOnly, isFalse);
       expect(fallback.status, RemoteAccountStatus.off);
@@ -111,12 +143,50 @@ void main() {
       expect(fallback.hosts, isEmpty);
       expect(fallback.connectedHostId, isNull);
       expect(fallback.connectedHostIds, isEmpty);
+      expect(fallback.servers, isEmpty);
 
       final multiOnly = RemoteAccountState.fromJson({
         'connectedHostIds': ['host-a', 'host-b'],
       });
       expect(multiOnly.connectedHostIds, ['host-a', 'host-b']);
       expect(multiOnly.connectedHostId, 'host-a');
+      expect(multiOnly.servers, isEmpty);
+
+      // Older hosts omit activeServerUrl and servers: the current server stands alone as active.
+      final legacy = RemoteAccountState.fromJson({
+        'serverUrl': 'https://legacy.example.test',
+        'signedIn': true,
+        'account': 'bob@example.test',
+        'provider': 'password',
+        'hostOnly': true,
+      });
+      expect(legacy.activeServerUrl, 'https://legacy.example.test');
+      expect(legacy.servers, const [
+        RemoteAccountServer(
+          serverUrl: 'https://legacy.example.test',
+          signedIn: true,
+          account: 'bob@example.test',
+          provider: 'password',
+          hostOnly: true,
+          active: true,
+        ),
+      ]);
+
+      // Newer hosts send both; activeServerUrl stays as sent.
+      final switched = RemoteAccountState.fromJson({
+        'serverUrl': 'https://dsh.r2049.cn',
+        'activeServerUrl': 'https://dsh.r2049.cn',
+        'signedIn': false,
+        'servers': [
+          {'serverUrl': 'https://dsh.r2049.cn', 'active': true},
+          {'serverUrl': 'https://other.example.test', 'signedIn': true, 'account': 'carol'},
+        ],
+      });
+      expect(switched.activeServerUrl, 'https://dsh.r2049.cn');
+      expect(switched.servers, const [
+        RemoteAccountServer(serverUrl: 'https://dsh.r2049.cn', active: true),
+        RemoteAccountServer(serverUrl: 'https://other.example.test', signedIn: true, account: 'carol'),
+      ]);
     });
 
     test('implements value equality and hashCode across all models', () {
@@ -202,8 +272,12 @@ void main() {
       RemoteAccountState make({
         RemoteAccountStatus status = RemoteAccountStatus.connected,
         List<String> connectedHostIds = const ['h1'],
+        List<RemoteAccountServer> servers = const [
+          RemoteAccountServer(serverUrl: 'https://dsh.r2049.cn', signedIn: true, active: true),
+        ],
       }) => RemoteAccountState(
         serverUrl: 'https://dsh.r2049.cn',
+        activeServerUrl: 'https://dsh.r2049.cn',
         signedIn: true,
         account: 'alice@example.test',
         provider: 'password',
@@ -215,6 +289,7 @@ void main() {
         pairing: pair1,
         oauth: oauth1,
         hosts: const [host1],
+        servers: servers,
         connectedHostId: connectedHostIds.firstOrNull,
         connectedHostIds: connectedHostIds,
       );
@@ -225,6 +300,46 @@ void main() {
       expect(s1.hashCode, equals(s2.hashCode));
       expect(s1, isNot(equals(make(status: RemoteAccountStatus.connecting))));
       expect(s1, isNot(equals(make(connectedHostIds: const ['h1', 'h2']))));
+      expect(s1, isNot(equals(make(servers: const []))));
+      expect(
+        s1,
+        isNot(
+          equals(
+            RemoteAccountState(
+              serverUrl: 'https://dsh.r2049.cn',
+              activeServerUrl: 'https://other.example.test',
+            ),
+          ),
+        ),
+      );
+
+      const server1 = RemoteAccountServer(
+        serverUrl: 'https://dsh.r2049.cn',
+        signedIn: true,
+        account: 'alice@example.test',
+        provider: 'password',
+        hostOnly: false,
+        active: true,
+      );
+      const server2 = RemoteAccountServer(
+        serverUrl: 'https://dsh.r2049.cn',
+        signedIn: true,
+        account: 'alice@example.test',
+        provider: 'password',
+        hostOnly: false,
+        active: true,
+      );
+      const serverDiff = RemoteAccountServer(
+        serverUrl: 'https://dsh.r2049.cn',
+        signedIn: true,
+        account: 'alice@example.test',
+        provider: 'password',
+        hostOnly: false,
+        active: false,
+      );
+      expect(server1, equals(server2));
+      expect(server1.hashCode, equals(server2.hashCode));
+      expect(server1, isNot(equals(serverDiff)));
 
       expect(RemotePasswordSignedIn(s1), equals(RemotePasswordSignedIn(s2)));
       expect(RemotePasswordSignedIn(s1).hashCode, equals(RemotePasswordSignedIn(s2).hashCode));
@@ -249,6 +364,7 @@ void main() {
       }) => {
         'v': 1,
         'serverUrl': 'https://dsh.r2049.cn',
+        'activeServerUrl': 'https://dsh.r2049.cn',
         'signedIn': signedIn,
         'account': signedIn ? 'alice@example.test' : null,
         'provider': signedIn ? 'password' : null,
@@ -274,6 +390,17 @@ void main() {
         ],
         'connectedHostId': connectedHostIds.firstOrNull,
         'connectedHostIds': connectedHostIds,
+        'servers': [
+          {
+            'serverUrl': 'https://dsh.r2049.cn',
+            'signedIn': signedIn,
+            'account': signedIn ? 'alice@example.test' : null,
+            'provider': signedIn ? 'password' : null,
+            'hostOnly': false,
+            'active': true,
+          },
+          {'serverUrl': 'https://old.example.test', 'signedIn': false, 'active': false},
+        ],
       };
 
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -324,6 +451,8 @@ void main() {
               request.response.write(jsonEncode(stateJson(connectedHostIds: [body!['hostId']! as String])));
             case 'disconnect-host':
               request.response.write(jsonEncode(stateJson(connectedHostIds: const [])));
+            case 'remove-server':
+              request.response.write(jsonEncode(stateJson()));
             default:
               request.response.write(jsonEncode(stateJson()));
           }
@@ -340,6 +469,17 @@ void main() {
       final initial = await connection.remoteAccountState();
       expect(initial.signedIn, isTrue);
       expect(initial.gatewayId, 'gw-self');
+      expect(initial.activeServerUrl, 'https://dsh.r2049.cn');
+      expect(initial.servers, const [
+        RemoteAccountServer(
+          serverUrl: 'https://dsh.r2049.cn',
+          signedIn: true,
+          account: 'alice@example.test',
+          provider: 'password',
+          active: true,
+        ),
+        RemoteAccountServer(serverUrl: 'https://old.example.test'),
+      ]);
       expect(requests.last.method, 'GET');
       expect(requests.last.path, '/dsh-go/v1/remote-account');
       expect(requests.last.cookie, 'dsh-go-agents-auth=tok');
@@ -365,6 +505,21 @@ void main() {
       // Action parameter always wins over any colliding entry in params.
       await connection.remoteAccountDo('disconnect-host', params: {'action': 'other', 'hostId': 'host-peer'});
       expect(requests.last.body, {'action': 'disconnect-host', 'hostId': 'host-peer'});
+
+      // Multi-server actions carry the target server origin; switching keeps other profiles.
+      final switched = await connection.remoteAccountDo(
+        'set-server',
+        params: {'serverUrl': 'https://old.example.test'},
+      );
+      expect(requests.last.body, {'action': 'set-server', 'serverUrl': 'https://old.example.test'});
+      expect(switched.servers, hasLength(2));
+
+      final removed = await connection.remoteAccountDo(
+        'remove-server',
+        params: {'serverUrl': 'https://old.example.test'},
+      );
+      expect(requests.last.body, {'action': 'remove-server', 'serverUrl': 'https://old.example.test'});
+      expect(removed.serverUrl, 'https://dsh.r2049.cn');
 
       final signedIn = await connection.remoteAccountLoginPassword('alice@example.test', 'secret');
       expect(signedIn, isA<RemotePasswordSignedIn>());

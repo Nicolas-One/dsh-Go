@@ -11828,6 +11828,32 @@ class L10nKo extends L10n {
   String get desktopRemoteCollapse => '접기';
 
   @override
+  String get desktopRemoteSavedServers => '저장된 서버';
+
+  @override
+  String get desktopRemoteDefaultBadge => '기본';
+
+  @override
+  String get desktopRemoteServerCurrent => '현재';
+
+  @override
+  String get desktopRemoteServerSignedIn => '로그인됨';
+
+  @override
+  String get desktopRemoteServerSignedOut => '로그인 안 됨';
+
+  @override
+  String get desktopRemoteAddServer => '다른 서버에 로그인';
+
+  @override
+  String desktopRemoteRemoveServerTitle(String url) {
+    return '서버 \'$url\'을(를) 제거할까요?';
+  }
+
+  @override
+  String get desktopRemoteRemoveServerBody => '이 서버에 저장된 로그인 정보가 삭제되며 다시 로그인해야 해요';
+
+  @override
   String get desktopSshTitle => 'SSH 호스트';
 
   @override
@@ -26489,6 +26515,27 @@ class L10nKo extends L10n {
 
   @override
   String get remoteOpenConsoleShort => '웹 콘솔';
+
+  @override
+  String get remoteServerSwitch => '서버 전환';
+
+  @override
+  String get remoteServerSwitchHelp => '서버마다 로그인 상태를 따로 저장하므로 전환해도 다시 로그인하지 않아도 됩니다.';
+
+  @override
+  String get remoteServerAdd => '서버 추가';
+
+  @override
+  String get remoteServerOfficial => '공식 서버';
+
+  @override
+  String get remoteServerSignedIn => '로그인됨';
+
+  @override
+  String get remoteServerSignedOut => '로그인 안 됨';
+
+  @override
+  String get remoteServerChecking => '로그인 상태 확인 중…';
 
   @override
   String get remotePairEntry => 'QR 코드로 컴퓨터 페어링';

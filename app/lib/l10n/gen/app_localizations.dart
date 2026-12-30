@@ -21707,6 +21707,54 @@ abstract class L10n {
   /// **'收起'**
   String get desktopRemoteCollapse;
 
+  /// No description provided for @desktopRemoteSavedServers.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存服务端'**
+  String get desktopRemoteSavedServers;
+
+  /// No description provided for @desktopRemoteDefaultBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认'**
+  String get desktopRemoteDefaultBadge;
+
+  /// No description provided for @desktopRemoteServerCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前'**
+  String get desktopRemoteServerCurrent;
+
+  /// No description provided for @desktopRemoteServerSignedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'已登录'**
+  String get desktopRemoteServerSignedIn;
+
+  /// No description provided for @desktopRemoteServerSignedOut.
+  ///
+  /// In zh, this message translates to:
+  /// **'未登录'**
+  String get desktopRemoteServerSignedOut;
+
+  /// No description provided for @desktopRemoteAddServer.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录其他服务端'**
+  String get desktopRemoteAddServer;
+
+  /// No description provided for @desktopRemoteRemoveServerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除服务端「{url}」？'**
+  String desktopRemoteRemoveServerTitle(String url);
+
+  /// No description provided for @desktopRemoteRemoveServerBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除该服务端保存的登录信息，之后需要重新登录'**
+  String get desktopRemoteRemoveServerBody;
+
   /// No description provided for @desktopSshTitle.
   ///
   /// In zh, this message translates to:
@@ -48172,6 +48220,48 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'网页控制台'**
   String get remoteOpenConsoleShort;
+
+  /// No description provided for @remoteServerSwitch.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换服务端'**
+  String get remoteServerSwitch;
+
+  /// No description provided for @remoteServerSwitchHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'各服务端的登录状态分别保存，切换无需重新登录。'**
+  String get remoteServerSwitchHelp;
+
+  /// No description provided for @remoteServerAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加新服务端'**
+  String get remoteServerAdd;
+
+  /// No description provided for @remoteServerOfficial.
+  ///
+  /// In zh, this message translates to:
+  /// **'官方服务器'**
+  String get remoteServerOfficial;
+
+  /// No description provided for @remoteServerSignedIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'已登录'**
+  String get remoteServerSignedIn;
+
+  /// No description provided for @remoteServerSignedOut.
+  ///
+  /// In zh, this message translates to:
+  /// **'未登录'**
+  String get remoteServerSignedOut;
+
+  /// No description provided for @remoteServerChecking.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检查登录状态…'**
+  String get remoteServerChecking;
 
   /// No description provided for @remotePairEntry.
   ///

@@ -83,6 +83,9 @@ abstract class ThisComputerController extends Notifier<ThisComputer> {
 
   Future<void> remoteSetServer(String serverUrl) async {}
 
+  /// Removes a saved remote server profile; the active one is switched away by the host.
+  Future<void> remoteRemoveServer(String serverUrl) async {}
+
   Future<void> remoteOAuthStart(String providerId, {String? serverUrl}) async {}
 
   Future<void> remoteOAuthCancel() async {}

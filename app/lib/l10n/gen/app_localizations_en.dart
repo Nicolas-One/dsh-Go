@@ -12348,6 +12348,32 @@ class L10nEn extends L10n {
   String get desktopRemoteCollapse => 'Hide';
 
   @override
+  String get desktopRemoteSavedServers => 'Saved servers';
+
+  @override
+  String get desktopRemoteDefaultBadge => 'Default';
+
+  @override
+  String get desktopRemoteServerCurrent => 'Current';
+
+  @override
+  String get desktopRemoteServerSignedIn => 'Signed in';
+
+  @override
+  String get desktopRemoteServerSignedOut => 'Not signed in';
+
+  @override
+  String get desktopRemoteAddServer => 'Sign in to another server';
+
+  @override
+  String desktopRemoteRemoveServerTitle(String url) {
+    return 'Remove server “$url”?';
+  }
+
+  @override
+  String get desktopRemoteRemoveServerBody => 'Its saved sign-in will be removed; you will need to sign in again';
+
+  @override
   String get desktopSshTitle => 'SSH hosts';
 
   @override
@@ -27611,6 +27637,27 @@ class L10nEn extends L10n {
 
   @override
   String get remoteOpenConsoleShort => 'Web console';
+
+  @override
+  String get remoteServerSwitch => 'Switch server';
+
+  @override
+  String get remoteServerSwitchHelp => 'Each server keeps its own sign-in, so switching never signs you out.';
+
+  @override
+  String get remoteServerAdd => 'Add server';
+
+  @override
+  String get remoteServerOfficial => 'Official server';
+
+  @override
+  String get remoteServerSignedIn => 'Signed in';
+
+  @override
+  String get remoteServerSignedOut => 'Not signed in';
+
+  @override
+  String get remoteServerChecking => 'Checking sign-in…';
 
   @override
   String get remotePairEntry => 'Pair a computer by scanning';

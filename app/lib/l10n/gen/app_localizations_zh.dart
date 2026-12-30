@@ -11780,6 +11780,32 @@ class L10nZh extends L10n {
   String get desktopRemoteCollapse => '收起';
 
   @override
+  String get desktopRemoteSavedServers => '已保存服务端';
+
+  @override
+  String get desktopRemoteDefaultBadge => '默认';
+
+  @override
+  String get desktopRemoteServerCurrent => '当前';
+
+  @override
+  String get desktopRemoteServerSignedIn => '已登录';
+
+  @override
+  String get desktopRemoteServerSignedOut => '未登录';
+
+  @override
+  String get desktopRemoteAddServer => '登录其他服务端';
+
+  @override
+  String desktopRemoteRemoveServerTitle(String url) {
+    return '移除服务端「$url」？';
+  }
+
+  @override
+  String get desktopRemoteRemoveServerBody => '将删除该服务端保存的登录信息，之后需要重新登录';
+
+  @override
   String get desktopSshTitle => 'SSH 主机';
 
   @override
@@ -26368,6 +26394,27 @@ class L10nZh extends L10n {
 
   @override
   String get remoteOpenConsoleShort => '网页控制台';
+
+  @override
+  String get remoteServerSwitch => '切换服务端';
+
+  @override
+  String get remoteServerSwitchHelp => '各服务端的登录状态分别保存，切换无需重新登录。';
+
+  @override
+  String get remoteServerAdd => '添加新服务端';
+
+  @override
+  String get remoteServerOfficial => '官方服务器';
+
+  @override
+  String get remoteServerSignedIn => '已登录';
+
+  @override
+  String get remoteServerSignedOut => '未登录';
+
+  @override
+  String get remoteServerChecking => '正在检查登录状态…';
 
   @override
   String get remotePairEntry => '扫码配对电脑';

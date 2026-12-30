@@ -602,6 +602,85 @@ void main() {
     expect(legacyRemoteHits, 1);
     expect(legacyContainer.read(localComputerProvider).remoteAccount, isNull);
   });
+
+  test('remote account actions forward serverUrl for set-server and remove-server', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final host = _StoppableHost(home, AgentHostPlace(port: server.port, token: 'test'));
+    final posts = <Map<String, Object?>>[];
+    final openResponses = <HttpResponse>[];
+    Map<String, Object?> stateJson() => {
+      'serverUrl': 'https://dsh.r2049.cn',
+      'activeServerUrl': 'https://dsh.r2049.cn',
+      'signedIn': true,
+      'account': 'alice',
+      'status': 'connected',
+      'hosts': <Object?>[],
+      'connectedHostIds': <String>[],
+      'servers': [
+        {'serverUrl': 'https://dsh.r2049.cn', 'signedIn': true, 'account': 'alice', 'active': true},
+        {'serverUrl': 'https://other.example.test', 'signedIn': true, 'account': 'bob', 'active': false},
+      ],
+    };
+    server.listen((request) async {
+      if (request.uri.path == '/dsh-go/v1/remote-account') {
+        if (request.method == 'GET') {
+          final res = request.response
+            ..bufferOutput = false
+            ..headers.contentType = ContentType('text', 'event-stream', charset: 'utf-8');
+          res.write('data: ${jsonEncode(stateJson())}\n\n');
+          await res.flush();
+          openResponses.add(res);
+          return;
+        }
+        final body = (jsonDecode(await utf8.decodeStream(request)) as Map).cast<String, Object?>();
+        posts.add(body);
+        final reply = stateJson();
+        if (body['action'] == 'remove-server') {
+          final servers = [
+            for (final each in (reply['servers']! as List).cast<Map<String, Object?>>())
+              if (each['serverUrl'] != body['serverUrl']) each,
+          ];
+          reply['servers'] = servers;
+        }
+        request.response.statusCode = 200;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode(reply));
+        await request.response.close();
+        return;
+      }
+      final res = request.response..bufferOutput = false;
+      res.write('data: {"id":"a","name":"desk"}\n\n');
+      await res.flush();
+      openResponses.add(res);
+    });
+    final container = ProviderContainer(
+      overrides: [
+        localHostProvider.overrideWithValue(host),
+        localComputerRetryProvider.overrideWithValue(const Duration(milliseconds: 20)),
+      ],
+    );
+    addTearDown(() async {
+      for (final res in openResponses) {
+        await res.close();
+      }
+      container.dispose();
+    });
+    container.read(localComputerProvider);
+    await _until(() => container.read(localComputerProvider).remoteAccount?.signedIn == true);
+    final controller = container.read(localComputerProvider.notifier);
+
+    await controller.remoteSetServer('https://other.example.test');
+    expect(posts.last, {'action': 'set-server', 'serverUrl': 'https://other.example.test'});
+    expect(container.read(localComputerProvider).remoteAccount?.servers, hasLength(2));
+
+    await controller.remoteRemoveServer('https://other.example.test');
+    expect(posts.last, {'action': 'remove-server', 'serverUrl': 'https://other.example.test'});
+    expect(
+      container.read(localComputerProvider).remoteAccount?.servers.map((s) => s.serverUrl),
+      ['https://dsh.r2049.cn'],
+    );
+  });
 }
 
 Future<void> _until(bool Function() done) async {

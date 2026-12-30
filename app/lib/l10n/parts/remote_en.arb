@@ -692,5 +692,12 @@
     }
   },
   "remoteErrRemoveHostUnsupported": "This server does not support removing hosts directly yet. Manage it in the web console.",
-  "remoteOpenConsoleShort": "Web console"
+  "remoteOpenConsoleShort": "Web console",
+  "remoteServerSwitch": "Switch server",
+  "remoteServerSwitchHelp": "Each server keeps its own sign-in, so switching never signs you out.",
+  "remoteServerAdd": "Add server",
+  "remoteServerOfficial": "Official server",
+  "remoteServerSignedIn": "Signed in",
+  "remoteServerSignedOut": "Not signed in",
+  "remoteServerChecking": "Checking sign-in…"
 }

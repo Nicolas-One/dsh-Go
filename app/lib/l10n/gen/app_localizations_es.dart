@@ -12495,6 +12495,33 @@ class L10nEs extends L10n {
   String get desktopRemoteCollapse => 'Ocultar';
 
   @override
+  String get desktopRemoteSavedServers => 'Servidores guardados';
+
+  @override
+  String get desktopRemoteDefaultBadge => 'Predeterminado';
+
+  @override
+  String get desktopRemoteServerCurrent => 'Actual';
+
+  @override
+  String get desktopRemoteServerSignedIn => 'Sesión iniciada';
+
+  @override
+  String get desktopRemoteServerSignedOut => 'Sin sesión iniciada';
+
+  @override
+  String get desktopRemoteAddServer => 'Iniciar sesión en otro servidor';
+
+  @override
+  String desktopRemoteRemoveServerTitle(String url) {
+    return '¿Quitar el servidor «$url»?';
+  }
+
+  @override
+  String get desktopRemoteRemoveServerBody =>
+      'Se eliminará la sesión guardada de este servidor; tendrás que iniciar sesión de nuevo';
+
+  @override
   String get desktopSshTitle => 'Hosts SSH';
 
   @override
@@ -27953,6 +27980,27 @@ class L10nEs extends L10n {
 
   @override
   String get remoteOpenConsoleShort => 'Consola web';
+
+  @override
+  String get remoteServerSwitch => 'Cambiar servidor';
+
+  @override
+  String get remoteServerSwitchHelp => 'Cada servidor guarda su propia sesión, así que cambiar no cierra la sesión.';
+
+  @override
+  String get remoteServerAdd => 'Añadir servidor';
+
+  @override
+  String get remoteServerOfficial => 'Servidor oficial';
+
+  @override
+  String get remoteServerSignedIn => 'Sesión iniciada';
+
+  @override
+  String get remoteServerSignedOut => 'Sin sesión iniciada';
+
+  @override
+  String get remoteServerChecking => 'Comprobando sesión…';
 
   @override
   String get remotePairEntry => 'Emparejar equipo con QR';

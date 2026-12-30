@@ -240,6 +240,21 @@
   "desktopRemoteInHive": "In Hive",
   "desktopRemoteActionFailed": "Action couldn’t be completed. Try again.",
   "desktopRemoteCollapse": "Hide",
+  "desktopRemoteSavedServers": "Saved servers",
+  "desktopRemoteDefaultBadge": "Default",
+  "desktopRemoteServerCurrent": "Current",
+  "desktopRemoteServerSignedIn": "Signed in",
+  "desktopRemoteServerSignedOut": "Not signed in",
+  "desktopRemoteAddServer": "Sign in to another server",
+  "desktopRemoteRemoveServerTitle": "Remove server “{url}”?",
+  "@desktopRemoteRemoveServerTitle": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopRemoteRemoveServerBody": "Its saved sign-in will be removed; you will need to sign in again",
   "desktopSshTitle": "SSH hosts",
   "desktopSshHint": "Connect directly to your own servers — no relay or DSH required",
   "desktopSshLeaveHive": "Leave Hive",

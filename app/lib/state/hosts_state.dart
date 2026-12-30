@@ -395,6 +395,10 @@ class ActiveHostController extends Notifier<HostRef> {
   Future<void> _restore() async {
     final owner = ref;
     try {
+      // A saved relay host belongs to the stored server choice, not to the
+      // default server used before that choice has been read.
+      await ref.read(relayServerProvider.notifier).ready;
+      if (!owner.mounted) return;
       final prefs = await SharedPreferences.getInstance();
       final fallback = ref.read(defaultHostProvider);
       final raw = prefs.getString(prefsKey);
@@ -453,12 +457,21 @@ final activeHostProvider = NotifierProvider<ActiveHostController, HostRef>(Activ
 class RelayServerController extends Notifier<String?> {
   static const prefsKey = 'remote_relay_server';
   bool _touched = false;
+  late Future<void> _restored;
 
   @override
   String? build() {
-    unawaited(_restore());
+    // Restore the saved-server list with the active choice so a legacy
+    // single-server preference is migrated into it on startup.
+    ref.read(relayServersProvider.notifier);
+    _restored = _restore();
     return null;
   }
+
+  /// The stored server choice was read (and applied unless the person
+  /// already switched). A saved relay host belongs to that server, so a
+  /// cold start restores the host only after this settles.
+  Future<void> get ready => _restored;
 
   Future<void> _restore() async {
     try {
@@ -492,6 +505,78 @@ class RelayServerController extends Notifier<String?> {
       ref.read(_relayServerActionsProvider).loginWithPassword(server: server, email: email, password: password);
 }
 
+/// Servers the person has used before, as normalized origins (the hosted
+/// default is always shown separately). Each server keeps its own sign-in.
+class RelayServersController extends Notifier<List<String>> {
+  static const prefsKey = 'remote_relay_servers';
+  late Future<void> _loaded;
+
+  @override
+  List<String> build() {
+    _loaded = _restore();
+    return const [];
+  }
+
+  /// The saved list was read and a legacy selection merged into it.
+  Future<void> get ready => _loaded;
+
+  Future<void> _restore() async {
+    final owner = ref;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = _decode(prefs.getString(prefsKey));
+      final merged = [...stored];
+      final legacy = prefs.getString(RelayServerController.prefsKey);
+      if (legacy != null && legacy.isNotEmpty) _append(merged, legacy);
+      if (owner.mounted) state = List.unmodifiable(merged);
+      // Keep the migrated list on disk so later launches do not need the legacy key.
+      if (merged.length != stored.length) await prefs.setString(prefsKey, jsonEncode(merged));
+    } catch (_) {}
+  }
+
+  static List<String> _decode(String? raw) {
+    final result = <String>[];
+    if (raw == null || raw.isEmpty) return result;
+    try {
+      final list = jsonDecode(raw);
+      if (list is List) {
+        for (final item in list) {
+          if (item is String) _append(result, item);
+        }
+      }
+    } catch (_) {}
+    return result;
+  }
+
+  /// Appends [server] normalized, skipping the hosted default, invalid origins
+  /// and duplicates.
+  static void _append(List<String> target, String server) {
+    final String origin;
+    try {
+      origin = DshRemoteRelayBackend.normalizeServer(server);
+    } on HostLinkError {
+      return;
+    }
+    if (origin == defaultRelayServer || target.contains(origin)) return;
+    target.add(origin);
+  }
+
+  /// Remembers [server] for the switch list.
+  Future<void> add(String server) async {
+    await _loaded;
+    if (!ref.mounted) return;
+    final next = [...state];
+    _append(next, server);
+    if (next.length == state.length) return;
+    state = List.unmodifiable(next);
+    try {
+      await (await SharedPreferences.getInstance()).setString(prefsKey, jsonEncode(next));
+    } catch (_) {}
+  }
+}
+
+final relayServersProvider = NotifierProvider<RelayServersController, List<String>>(RelayServersController.new);
+
 // Commands need their own Ref: the backend watches the server state, so the
 // server notifier cannot read/invalidate its downstream providers. This provider
 // does not watch the selection and remains alive when a login sheet closes.
@@ -517,7 +602,10 @@ class _RelayServerActions {
     final selection = origin == defaultRelayServer ? null : origin;
     final operation = ++_operation;
     await ref.read(relayServerProvider.notifier)._set(selection);
-    if (_owns(operation, selection)) ref.invalidate(relayAccountProvider);
+    if (_owns(operation, selection)) {
+      ref.invalidate(relayAccountProvider);
+      if (selection != null) await ref.read(relayServersProvider.notifier).add(origin);
+    }
   }
 
   Future<void> loginWithPassword({required String server, required String email, required String password}) async {
@@ -532,11 +620,20 @@ class _RelayServerActions {
       throw HostLinkError(HostLinkErrorKind.other, appL10n.remoteSignInCancelled);
     }
     final backend = ref.read(relayBackendProvider);
-    await backend.loginWithPassword(email.trim(), password);
-    // The captured account may have completed successfully after selection
-    // changed. Keep that result, but do not rebuild/cancel its successor login.
-    if (_owns(operation, selection) && identical(backend, ref.read(relayBackendProvider))) {
-      ref.invalidate(relayAccountProvider);
+    // Registering the target does not block the backend handoff; a failed or
+    // cancelled sign-in still leaves the selected server in the switch list.
+    final registering = selection == null
+        ? Future<void>.value()
+        : ref.read(relayServersProvider.notifier).add(origin);
+    try {
+      await backend.loginWithPassword(email.trim(), password);
+      // The captured account may have completed successfully after selection
+      // changed. Keep that result, but do not rebuild/cancel its successor login.
+      if (_owns(operation, selection) && identical(backend, ref.read(relayBackendProvider))) {
+        ref.invalidate(relayAccountProvider);
+      }
+    } finally {
+      await registering;
     }
   }
 }
@@ -594,6 +691,7 @@ class RelayAccountState {
   const RelayAccountState({
     this.available = false,
     this.server = '',
+    this.origin = '',
     this.user,
     this.hosts = const [],
     this.providers = const [],
@@ -606,6 +704,10 @@ class RelayAccountState {
 
   final bool available;
   final String server;
+  /// The origin of the server this state was read from. While a switch loads,
+  /// [relayAccountProvider] keeps the previous server's state as its previous
+  /// value; readers must not present that state as the selected server's.
+  final String origin;
   final RelayUser? user;
   final List<RelayHost> hosts;
 
@@ -644,6 +746,7 @@ class RelayAccountState {
   }) => RelayAccountState(
     available: available,
     server: server,
+    origin: origin,
     user: user != null ? user() : this.user,
     hosts: hosts ?? this.hosts,
     providers: providers ?? this.providers,
@@ -667,7 +770,8 @@ class RelayAccountController extends AsyncNotifier<RelayAccountState> {
     final backend = ref.watch(relayBackendProvider);
     _cancelPendingLogin();
     ref.onDispose(_cancelPendingLogin);
-    final base = RelayAccountState(available: backend.available, server: backend.serverLabel);
+    final origin = ref.read(relayServerProvider) ?? defaultRelayServer;
+    final base = RelayAccountState(available: backend.available, server: backend.serverLabel, origin: origin);
     if (!backend.available) return base;
     final RelayUser? user;
     try {
@@ -828,3 +932,32 @@ class RelayAccountController extends AsyncNotifier<RelayAccountState> {
 final relayAccountProvider = AsyncNotifierProvider<RelayAccountController, RelayAccountState>(
   RelayAccountController.new,
 );
+
+/// The account state of the currently selected server. While a switch loads,
+/// [relayAccountProvider] keeps the previous server's account as its previous
+/// value; that account (and its hosts) must never be read as the new server's.
+final currentRelayAccountProvider = Provider<AsyncValue<RelayAccountState>>((ref) {
+  final selected = ref.watch(relayServerProvider) ?? defaultRelayServer;
+  final async = ref.watch(relayAccountProvider);
+  final value = async.value;
+  if (value != null && value.origin.isNotEmpty && value.origin != selected) {
+    return const AsyncLoading<RelayAccountState>();
+  }
+  return async;
+});
+
+/// Whether the saved server at [origin] still has a sign-in. Credentials are
+/// origin-scoped, so each saved server is checked without selecting it; the
+/// selected one is read from [relayAccountProvider] instead.
+final relayServerSignedInProvider = FutureProvider.family<bool, String>((ref, origin) async {
+  // Sign-in, sign-out and server switches rebuild the account: recheck then.
+  ref.watch(relayAccountProvider);
+  final backend = DshRemoteRelayBackend(secrets: ref.watch(secretStoreProvider), serverUrl: origin);
+  try {
+    return await backend.currentUser() != null;
+  } catch (_) {
+    return false;
+  } finally {
+    await backend.close();
+  }
+});

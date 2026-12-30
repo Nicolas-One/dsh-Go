@@ -11802,6 +11802,32 @@ class L10nJa extends L10n {
   String get desktopRemoteCollapse => '閉じる';
 
   @override
+  String get desktopRemoteSavedServers => '保存済みサーバー';
+
+  @override
+  String get desktopRemoteDefaultBadge => 'デフォルト';
+
+  @override
+  String get desktopRemoteServerCurrent => '現在';
+
+  @override
+  String get desktopRemoteServerSignedIn => 'ログイン済み';
+
+  @override
+  String get desktopRemoteServerSignedOut => '未ログイン';
+
+  @override
+  String get desktopRemoteAddServer => '別のサーバーにログイン';
+
+  @override
+  String desktopRemoteRemoveServerTitle(String url) {
+    return 'サーバー「$url」を削除しますか？';
+  }
+
+  @override
+  String get desktopRemoteRemoveServerBody => 'このサーバーの保存済みログイン情報を削除します。再度ログインが必要になります';
+
+  @override
   String get desktopSshTitle => 'SSH ホスト';
 
   @override
@@ -26442,6 +26468,27 @@ class L10nJa extends L10n {
 
   @override
   String get remoteOpenConsoleShort => 'Web コンソール';
+
+  @override
+  String get remoteServerSwitch => 'サーバーを切り替え';
+
+  @override
+  String get remoteServerSwitchHelp => 'サーバーごとにログイン状態を保存します。切り替えても再ログインは不要です。';
+
+  @override
+  String get remoteServerAdd => '新しいサーバーを追加';
+
+  @override
+  String get remoteServerOfficial => '公式サーバー';
+
+  @override
+  String get remoteServerSignedIn => 'ログイン済み';
+
+  @override
+  String get remoteServerSignedOut => '未ログイン';
+
+  @override
+  String get remoteServerChecking => 'ログイン状態を確認中…';
 
   @override
   String get remotePairEntry => 'QR コードでパソコンをペアリング';

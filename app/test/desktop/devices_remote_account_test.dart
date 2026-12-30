@@ -55,6 +55,85 @@ class _RemoteFakeComputer extends FakeComputer {
 
   RemoteAccountState get _remote => state.remoteAccount ?? const RemoteAccountState();
 
+  /// Saved profiles stay intact across actions; an empty list keeps the old single-server host behavior.
+  List<RemoteAccountServer> _profiles({
+    required String serverUrl,
+    required bool signedIn,
+    String? account,
+    String? provider,
+    bool hostOnly = false,
+  }) {
+    final previous = _remote.servers;
+    if (previous.isEmpty) return const [];
+    final next = [
+      for (final s in previous)
+        if (s.serverUrl == serverUrl)
+          RemoteAccountServer(
+            serverUrl: s.serverUrl,
+            signedIn: signedIn,
+            account: signedIn ? (account ?? s.account) : null,
+            provider: signedIn ? (provider ?? s.provider) : null,
+            hostOnly: signedIn && hostOnly,
+            active: true,
+          )
+        else
+          RemoteAccountServer(
+            serverUrl: s.serverUrl,
+            signedIn: s.signedIn,
+            account: s.account,
+            provider: s.provider,
+            hostOnly: s.hostOnly,
+            active: false,
+          ),
+    ];
+    if (!next.any((s) => s.serverUrl == serverUrl)) {
+      next.add(
+        RemoteAccountServer(
+          serverUrl: serverUrl,
+          signedIn: signedIn,
+          account: account,
+          provider: provider,
+          hostOnly: signedIn && hostOnly,
+          active: true,
+        ),
+      );
+    }
+    return next;
+  }
+
+  RemoteAccountState _stateFor({
+    required String serverUrl,
+    required bool signedIn,
+    String? account,
+    String? provider,
+    RemoteAccountStatus? status,
+    bool hostOnly = false,
+    RemoteAccountOAuth? oauth,
+    RemoteAccountPairing? pairing,
+    List<RemoteAccountHost> hosts = const [],
+    List<String> connectedHostIds = const [],
+  }) => RemoteAccountState(
+    serverUrl: serverUrl,
+    activeServerUrl: serverUrl,
+    signedIn: signedIn,
+    account: signedIn ? account : null,
+    provider: signedIn ? provider : null,
+    hostOnly: hostOnly,
+    status: status ?? (signedIn ? RemoteAccountStatus.connected : RemoteAccountStatus.off),
+    oauth: oauth,
+    pairing: pairing,
+    hosts: hosts,
+    connectedHostId: connectedHostIds.firstOrNull,
+    connectedHostIds: connectedHostIds,
+    servers: _profiles(
+      serverUrl: serverUrl,
+      signedIn: signedIn,
+      account: account,
+      provider: provider,
+      hostOnly: hostOnly,
+    ),
+  );
+
   @override
   Future<({List<RemoteAccountProvider> providers, bool supportsPairing})> remoteAccountProviders({
     String? serverUrl,
@@ -67,14 +146,33 @@ class _RemoteFakeComputer extends FakeComputer {
   @override
   Future<void> remoteSetServer(String serverUrl) async {
     remoteCalls.add('set-server:$serverUrl');
+    final previous = _remote;
+    if (previous.servers.isEmpty) {
+      setRemoteAccount(
+        RemoteAccountState(
+          serverUrl: serverUrl,
+          activeServerUrl: serverUrl,
+          signedIn: previous.signedIn,
+          account: previous.account,
+          status: previous.status,
+          hosts: previous.hosts,
+          connectedHostIds: previous.connectedHostIds,
+        ),
+      );
+      return;
+    }
+    final target = previous.servers.where((s) => s.serverUrl == serverUrl).firstOrNull;
+    final signedIn = target?.signedIn ?? false;
     setRemoteAccount(
-      RemoteAccountState(
+      _stateFor(
         serverUrl: serverUrl,
-        signedIn: _remote.signedIn,
-        account: _remote.account,
-        status: _remote.status,
-        hosts: _remote.hosts,
-        connectedHostIds: _remote.connectedHostIds,
+        signedIn: signedIn,
+        account: target?.account,
+        provider: target?.provider,
+        hostOnly: target?.hostOnly ?? false,
+        status: signedIn ? RemoteAccountStatus.connected : RemoteAccountStatus.off,
+        hosts: signedIn ? previous.hosts : const [],
+        connectedHostIds: signedIn ? previous.connectedHostIds : const [],
       ),
     );
   }
@@ -111,7 +209,7 @@ class _RemoteFakeComputer extends FakeComputer {
       return onPasswordLogin!(email, password, serverUrl: serverUrl);
     }
     setRemoteAccount(
-      RemoteAccountState(
+      _stateFor(
         serverUrl: serverUrl ?? _remote.serverUrl,
         signedIn: true,
         account: email,
@@ -258,7 +356,33 @@ class _RemoteFakeComputer extends FakeComputer {
   @override
   Future<void> remoteLogout() async {
     remoteCalls.add('logout');
-    setRemoteAccount(RemoteAccountState(serverUrl: _remote.serverUrl, signedIn: false));
+    setRemoteAccount(
+      _stateFor(serverUrl: _remote.serverUrl, signedIn: false, status: RemoteAccountStatus.off),
+    );
+  }
+
+  @override
+  Future<void> remoteRemoveServer(String serverUrl) async {
+    remoteCalls.add('remove-server:$serverUrl');
+    final previous = _remote;
+    setRemoteAccount(
+      RemoteAccountState(
+        serverUrl: previous.serverUrl,
+        activeServerUrl: previous.activeServerUrl,
+        signedIn: previous.signedIn,
+        account: previous.account,
+        provider: previous.provider,
+        hostOnly: previous.hostOnly,
+        status: previous.status,
+        hosts: previous.hosts,
+        connectedHostId: previous.connectedHostId,
+        connectedHostIds: previous.connectedHostIds,
+        servers: [
+          for (final s in previous.servers)
+            if (s.serverUrl != serverUrl) s,
+        ],
+      ),
+    );
   }
 }
 
@@ -679,6 +803,235 @@ void main() {
     await _settle(tester);
     expect(find.byKey(const ValueKey('devices-remote-2fa-input')), findsNothing);
     expect(find.textContaining('当前二维码仅限局域网'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('signed-in saved server list switches servers without logging out', (tester) async {
+    useDesktop(tester, const Size(1100, 920));
+    mockClipboard(tester);
+    final fake = _RemoteFakeComputer(
+      ThisComputer(
+        phase: ThisComputerPhase.ready,
+        gateway: sampleGateway(pairing: samplePairing()),
+        remoteAccount: const RemoteAccountState(
+          serverUrl: 'https://dsh.r2049.cn',
+          activeServerUrl: 'https://dsh.r2049.cn',
+          signedIn: true,
+          account: 'chimney',
+          status: RemoteAccountStatus.connected,
+          servers: [
+            RemoteAccountServer(
+              serverUrl: 'https://dsh.r2049.cn',
+              signedIn: true,
+              account: 'chimney',
+              active: true,
+            ),
+            RemoteAccountServer(
+              serverUrl: 'https://other.example.com',
+              signedIn: true,
+              account: 'bob',
+              active: false,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(_harness(fake));
+    await _settle(tester);
+
+    expect(find.text('已保存服务端'), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-item-https://dsh.r2049.cn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-item-https://other.example.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-default')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-current-https://dsh.r2049.cn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-current-https://other.example.com')), findsNothing);
+    expect(find.text('已登录'), findsNWidgets(2));
+    expect(find.text('当前'), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-add-server')), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('devices-remote-server-item-https://other.example.com')),
+    );
+    await tester.tap(find.byKey(const ValueKey('devices-remote-server-item-https://other.example.com')));
+    await _settle(tester);
+
+    expect(fake.remoteCalls, contains('set-server:https://other.example.com'));
+    expect(fake.remoteCalls, isNot(contains('logout')));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('devices-remote-account-name'))).data, 'bob');
+    expect(find.byKey(const ValueKey('devices-remote-server-current-https://other.example.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-current-https://dsh.r2049.cn')), findsNothing);
+    expect(find.text('当前'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('signed-in add-server panel signs in to another server while keeping the old one', (tester) async {
+    useDesktop(tester, const Size(1100, 920));
+    mockClipboard(tester);
+    final fake = _RemoteFakeComputer(
+      ThisComputer(
+        phase: ThisComputerPhase.ready,
+        gateway: sampleGateway(pairing: samplePairing()),
+        remoteAccount: const RemoteAccountState(
+          serverUrl: 'https://dsh.r2049.cn',
+          activeServerUrl: 'https://dsh.r2049.cn',
+          signedIn: true,
+          account: 'chimney',
+          status: RemoteAccountStatus.connected,
+          servers: [
+            RemoteAccountServer(
+              serverUrl: 'https://dsh.r2049.cn',
+              signedIn: true,
+              account: 'chimney',
+              active: true,
+            ),
+          ],
+        ),
+      ),
+      providersResult: (providers: const [], supportsPairing: false),
+    );
+
+    await tester.pumpWidget(_harness(fake));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('devices-remote-server-input')), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('devices-remote-add-server')));
+    await tester.tap(find.byKey(const ValueKey('devices-remote-add-server')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('devices-remote-server-input')), findsOneWidget);
+
+    await tester.enterText(find.byKey(const ValueKey('devices-remote-server-input')), 'https://self.example.com');
+    await tester.ensureVisible(find.byKey(const ValueKey('devices-remote-server-apply')));
+    await tester.tap(find.byKey(const ValueKey('devices-remote-server-apply')));
+    await _settle(tester);
+
+    expect(fake.remoteCalls, contains('set-server:https://self.example.com'));
+    expect(fake.remoteCalls, contains('providers:https://self.example.com'));
+    expect(fake.remoteCalls, isNot(contains('logout')));
+    expect(find.byKey(const ValueKey('devices-remote-server-item-https://self.example.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-current-https://self.example.com')), findsOneWidget);
+    expect(find.text('未登录'), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-password-submit')), findsOneWidget);
+
+    await tester.enterText(find.byKey(const ValueKey('devices-remote-email-input')), 'carol@example.com');
+    await tester.enterText(find.byKey(const ValueKey('devices-remote-password-input')), 'pw-self');
+    await tester.ensureVisible(find.byKey(const ValueKey('devices-remote-password-submit')));
+    await tester.tap(find.byKey(const ValueKey('devices-remote-password-submit')));
+    await _settle(tester);
+
+    expect(fake.remoteCalls, contains('login-password:carol@example.com:https://self.example.com'));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('devices-remote-account-name'))).data, 'carol@example.com');
+    expect(find.byKey(const ValueKey('devices-remote-server-current-https://self.example.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-item-https://dsh.r2049.cn')), findsOneWidget);
+    // The default server stays on the list even after switching away and cannot be removed.
+    expect(find.byKey(const ValueKey('devices-remote-server-remove-https://dsh.r2049.cn')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('saved server removal asks first and calls remove-server', (tester) async {
+    useDesktop(tester, const Size(1100, 920));
+    mockClipboard(tester);
+    final fake = _RemoteFakeComputer(
+      ThisComputer(
+        phase: ThisComputerPhase.ready,
+        gateway: sampleGateway(pairing: samplePairing()),
+        remoteAccount: const RemoteAccountState(
+          serverUrl: 'https://dsh.r2049.cn',
+          activeServerUrl: 'https://dsh.r2049.cn',
+          signedIn: true,
+          account: 'chimney',
+          status: RemoteAccountStatus.connected,
+          servers: [
+            RemoteAccountServer(
+              serverUrl: 'https://dsh.r2049.cn',
+              signedIn: true,
+              account: 'chimney',
+              active: true,
+            ),
+            RemoteAccountServer(
+              serverUrl: 'https://other.example.com',
+              signedIn: true,
+              account: 'bob',
+              active: false,
+            ),
+            RemoteAccountServer(serverUrl: 'https://self.example.com', active: false),
+          ],
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(_harness(fake));
+    await _settle(tester);
+
+    // The active and default servers cannot be removed from the list.
+    expect(find.byKey(const ValueKey('devices-remote-server-remove-https://dsh.r2049.cn')), findsNothing);
+    expect(find.byKey(const ValueKey('devices-remote-server-remove-https://other.example.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-remove-https://self.example.com')), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('devices-remote-server-remove-https://other.example.com')),
+    );
+    await tester.tap(find.byKey(const ValueKey('devices-remote-server-remove-https://other.example.com')));
+    await _settle(tester);
+    expect(find.text('移除服务端「https://other.example.com」？'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '移除'));
+    await _settle(tester);
+
+    expect(fake.remoteCalls, contains('remove-server:https://other.example.com'));
+    expect(fake.remoteCalls, isNot(contains('logout')));
+    expect(find.byKey(const ValueKey('devices-remote-server-item-https://other.example.com')), findsNothing);
+    expect(find.byKey(const ValueKey('devices-remote-server-item-https://dsh.r2049.cn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-item-https://self.example.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-current-https://dsh.r2049.cn')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('signed-out saved server list switches into a signed-in server', (tester) async {
+    useDesktop(tester, const Size(1100, 920));
+    mockClipboard(tester);
+    final fake = _RemoteFakeComputer(
+      ThisComputer(
+        phase: ThisComputerPhase.ready,
+        gateway: sampleGateway(pairing: samplePairing()),
+        remoteAccount: const RemoteAccountState(
+          serverUrl: 'https://dsh.r2049.cn',
+          activeServerUrl: 'https://dsh.r2049.cn',
+          signedIn: false,
+          servers: [
+            RemoteAccountServer(serverUrl: 'https://dsh.r2049.cn', active: true),
+            RemoteAccountServer(
+              serverUrl: 'https://other.example.com',
+              signedIn: true,
+              account: 'bob',
+              active: false,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(_harness(fake));
+    await _settle(tester);
+
+    expect(find.byKey(const ValueKey('devices-remote-expand')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-item-https://dsh.r2049.cn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-item-https://other.example.com')), findsOneWidget);
+    expect(find.text('未登录'), findsOneWidget);
+    expect(find.text('已登录'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('devices-remote-server-item-https://other.example.com')),
+    );
+    await tester.tap(find.byKey(const ValueKey('devices-remote-server-item-https://other.example.com')));
+    await _settle(tester);
+
+    expect(fake.remoteCalls, contains('set-server:https://other.example.com'));
+    expect(fake.remoteCalls, isNot(contains('logout')));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('devices-remote-account-name'))).data, 'bob');
+    expect(find.byKey(const ValueKey('devices-remote-status')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-current-https://other.example.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('devices-remote-server-current-https://dsh.r2049.cn')), findsNothing);
+    expect(find.byKey(const ValueKey('devices-remote-add-server')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

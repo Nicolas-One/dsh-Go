@@ -95,8 +95,8 @@ class _RemotePairingPageState extends ConsumerState<RemotePairingPage> {
     setState(() => _switchFailed = false);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
-    final relayHosts = ref.read(relayAccountProvider).value?.signedIn == true
-        ? ref.read(relayAccountProvider).value!.hosts
+    final relayHosts = ref.read(currentRelayAccountProvider).value?.signedIn == true
+        ? ref.read(currentRelayAccountProvider).value!.hosts
         : const <RelayHost>[];
     final lanOnly = !computerHasCrossNetwork(computer, matchingRelay: matchingRelayHost(computer, relayHosts));
     final lanNotice = context.l10n.computerPairedLanOnlyNotice(computer.name);

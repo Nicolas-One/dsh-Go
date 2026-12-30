@@ -635,6 +635,10 @@ class LocalComputerController extends ThisComputerController {
   Future<void> remoteSetServer(String serverUrl) => _remoteDo('set-server', params: {'serverUrl': serverUrl});
 
   @override
+  Future<void> remoteRemoveServer(String serverUrl) =>
+      _remoteDo('remove-server', params: {'serverUrl': serverUrl});
+
+  @override
   Future<void> remoteOAuthStart(String providerId, {String? serverUrl}) => _remoteDo(
     'oauth-start',
     params: {'providerId': providerId, 'serverUrl': ?serverUrl},

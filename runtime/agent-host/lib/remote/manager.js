@@ -1,5 +1,6 @@
 // Manages this agent-host's built-in ds-harness-remote account:
-// - chmod-0600 persistence in <dataRoot>/remote/account.json (zero secret exposure over HTTP)
+// - chmod-0600 persistence in <dataRoot>/remote/account.json (v2: one profile per server, zero secret exposure over HTTP)
+// - Multi-server profiles: switching keeps each server's sign-in state; logout and remove-server touch one profile only
 // - Same-key identity unification: host uses gateway.key by default, auto-rotating only on 409/revocation
 // - Companion role:'client' enrollment via register-owned-role (gracefully skipped on hostOnly pairing)
 // - HostTunnel + multi-host ClientHivePool + /dsh-go/v1/remote-account REST & SSE route.
@@ -39,6 +40,70 @@ function saveJsonFile(path, value) {
 function hostPlatform() {
   const raw = String(process.platform || 'linux').toLowerCase().replace(/[^a-z0-9._-]/g, '');
   return raw || 'linux';
+}
+
+// One saved server's sign-in state. Every profile owns its device identities, tokens and host
+// pins so switching servers never reuses another server's credentials.
+function normalizeProfile(serverUrl, raw = {}) {
+  const host = raw?.host && typeof raw.host === 'object' ? raw.host : {};
+  const client = raw?.client && typeof raw.client === 'object' ? raw.client : {};
+  const profile = {
+    serverUrl,
+    signedIn: raw?.signedIn === true,
+    account: typeof raw?.account === 'string' ? raw.account : null,
+    provider: typeof raw?.provider === 'string' ? raw.provider : null,
+    hostOnly: raw?.hostOnly === true,
+    host: {
+      deviceId: typeof host.deviceId === 'string' && host.deviceId ? host.deviceId : uuidV7(),
+      useGatewayKey: host.useGatewayKey !== false,
+      privateKey: typeof host.privateKey === 'string' ? host.privateKey : null,
+      publicKey: typeof host.publicKey === 'string' ? host.publicKey : null,
+      tokens: host.tokens && typeof host.tokens === 'object' ? host.tokens : null,
+    },
+    client: {
+      deviceId: typeof client.deviceId === 'string' && client.deviceId ? client.deviceId : uuidV7(),
+      privateKey: typeof client.privateKey === 'string' ? client.privateKey : null,
+      publicKey: typeof client.publicKey === 'string' ? client.publicKey : null,
+      tokens: client.tokens && typeof client.tokens === 'object' ? client.tokens : null,
+    },
+    pins: raw?.pins && typeof raw.pins === 'object' && !Array.isArray(raw.pins) ? { ...raw.pins } : {},
+  };
+  if (!profile.host.useGatewayKey && (!profile.host.privateKey || !profile.host.publicKey)) {
+    profile.host.useGatewayKey = true;
+    profile.host.privateKey = null;
+    profile.host.publicKey = null;
+  }
+  if (!profile.client.privateKey || !profile.client.publicKey) {
+    const k = generateKey();
+    profile.client.privateKey = toBase64Url(k.privateKey);
+    profile.client.publicKey = toBase64Url(k.publicKey);
+  }
+  return profile;
+}
+
+function loadV2(raw) {
+  const servers = {};
+  for (const [key, value] of Object.entries(raw.servers)) {
+    let serverUrl;
+    try { serverUrl = normalizeServerUrl(typeof value?.serverUrl === 'string' ? value.serverUrl : key); } catch { continue; }
+    servers[serverUrl] = normalizeProfile(serverUrl, value ?? {});
+  }
+  let activeServerUrl = null;
+  if (typeof raw.activeServerUrl === 'string') {
+    try { activeServerUrl = normalizeServerUrl(raw.activeServerUrl); } catch { /* fall back below */ }
+  }
+  if (!activeServerUrl) activeServerUrl = Object.keys(servers)[0] ?? DEFAULT_REMOTE_SERVER;
+  if (!servers[activeServerUrl]) servers[activeServerUrl] = normalizeProfile(activeServerUrl, {});
+  return { v: 2, activeServerUrl, servers };
+}
+
+// account.json v1 held a single server at the top level; v1 pins move into that server's profile.
+function migrateV1(raw) {
+  let serverUrl = DEFAULT_REMOTE_SERVER;
+  if (typeof raw?.serverUrl === 'string') {
+    try { serverUrl = normalizeServerUrl(raw.serverUrl); } catch { /* default */ }
+  }
+  return { v: 2, activeServerUrl: serverUrl, servers: { [serverUrl]: normalizeProfile(serverUrl, raw ?? {}) } };
 }
 
 function httpStatusForError(err) {
@@ -108,57 +173,27 @@ export class RemoteManager extends EventEmitter {
     mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
     this.#file = join(this.#dir, 'account.json');
     this.#store = this.#loadStore();
-    this.#api = new RemoteServerApi(this.#store.serverUrl, { fetchImpl: this.#fetchImpl });
+    this.#api = new RemoteServerApi(this.#store.activeServerUrl, { fetchImpl: this.#fetchImpl });
 
     this.#peerPool.on('change', () => this.#changedSoon());
-    if (this.#store.signedIn && this.#store.host?.tokens?.accessToken) {
+    const profile = this.#profile;
+    if (profile.signedIn && profile.host?.tokens?.accessToken) {
       this.#startHostTunnel();
     }
   }
 
   #loadStore() {
     const raw = readJsonFile(this.#file);
-    let serverUrl = DEFAULT_REMOTE_SERVER;
-    if (typeof raw?.serverUrl === 'string') {
-      try { serverUrl = normalizeServerUrl(raw.serverUrl); } catch { /* default */ }
-    }
-    const host = raw?.host && typeof raw.host === 'object' ? raw.host : {};
-    const client = raw?.client && typeof raw.client === 'object' ? raw.client : {};
-    const store = {
-      v: 1,
-      serverUrl,
-      signedIn: raw?.signedIn === true,
-      account: typeof raw?.account === 'string' ? raw.account : null,
-      provider: typeof raw?.provider === 'string' ? raw.provider : null,
-      hostOnly: raw?.hostOnly === true,
-      host: {
-        deviceId: typeof host.deviceId === 'string' && host.deviceId ? host.deviceId : uuidV7(),
-        useGatewayKey: host.useGatewayKey !== false,
-        privateKey: typeof host.privateKey === 'string' ? host.privateKey : null,
-        publicKey: typeof host.publicKey === 'string' ? host.publicKey : null,
-        tokens: host.tokens && typeof host.tokens === 'object' ? host.tokens : null,
-      },
-      client: {
-        deviceId: typeof client.deviceId === 'string' && client.deviceId ? client.deviceId : uuidV7(),
-        privateKey: typeof client.privateKey === 'string' ? client.privateKey : null,
-        publicKey: typeof client.publicKey === 'string' ? client.publicKey : null,
-        tokens: client.tokens && typeof client.tokens === 'object' ? client.tokens : null,
-      },
-      pins: raw?.pins && typeof raw.pins === 'object' && !Array.isArray(raw.pins) ? raw.pins : {},
-    };
-    if (!store.host.useGatewayKey && (!store.host.privateKey || !store.host.publicKey)) {
-      store.host.useGatewayKey = true;
-      store.host.privateKey = null;
-      store.host.publicKey = null;
-    }
-    if (!store.client.privateKey || !store.client.publicKey) {
-      const k = generateKey();
-      store.client.privateKey = toBase64Url(k.privateKey);
-      store.client.publicKey = toBase64Url(k.publicKey);
-    }
-    if (!raw) saveJsonFile(this.#file, store);
+    const isV2 = raw?.v === 2 && raw.servers && typeof raw.servers === 'object' && !Array.isArray(raw.servers);
+    const store = isV2 ? loadV2(raw) : migrateV1(raw);
+    if (!raw || JSON.stringify(raw) !== JSON.stringify(store)) saveJsonFile(this.#file, store);
     else { try { chmodSync(this.#file, 0o600); } catch { /* ignore */ } }
     return store;
+  }
+
+  // The active profile owns the identity, tokens and pins every account call works with.
+  get #profile() {
+    return this.#store.servers[this.#store.activeServerUrl];
   }
 
   #saveStore() {
@@ -184,10 +219,11 @@ export class RemoteManager extends EventEmitter {
   // ── Identities & Descriptors ──────────────────────────────────────────────
 
   #hostKey() {
-    if (this.#store.host.useGatewayKey) return this.#gateway.key;
+    const profile = this.#profile;
+    if (profile.host.useGatewayKey) return this.#gateway.key;
     return {
-      privateKey: fromBase64Url(this.#store.host.privateKey),
-      publicKey: fromBase64Url(this.#store.host.publicKey),
+      privateKey: fromBase64Url(profile.host.privateKey),
+      publicKey: fromBase64Url(profile.host.publicKey),
     };
   }
 
@@ -197,7 +233,7 @@ export class RemoteManager extends EventEmitter {
 
   #rotateHostIdentity() {
     const k = generateKey();
-    this.#store.host = {
+    this.#profile.host = {
       deviceId: uuidV7(),
       useGatewayKey: false,
       privateKey: toBase64Url(k.privateKey),
@@ -208,15 +244,16 @@ export class RemoteManager extends EventEmitter {
   }
 
   #clientKey() {
+    const profile = this.#profile;
     return {
-      privateKey: fromBase64Url(this.#store.client.privateKey),
-      publicKey: fromBase64Url(this.#store.client.publicKey),
+      privateKey: fromBase64Url(profile.client.privateKey),
+      publicKey: fromBase64Url(profile.client.publicKey),
     };
   }
 
   #rotateClientIdentity() {
     const k = generateKey();
-    this.#store.client = {
+    this.#profile.client = {
       deviceId: uuidV7(),
       privateKey: toBase64Url(k.privateKey),
       publicKey: toBase64Url(k.publicKey),
@@ -232,7 +269,7 @@ export class RemoteManager extends EventEmitter {
       if (ep) harnessVersion = (await this.#dsh.status())?.version ?? undefined;
     } catch { /* ignore */ }
     return {
-      deviceId: this.#store.host.deviceId,
+      deviceId: this.#profile.host.deviceId,
       name: this.#gateway.name || 'dsh-go-host',
       role: 'host',
       platform: hostPlatform(),
@@ -243,12 +280,13 @@ export class RemoteManager extends EventEmitter {
   }
 
   #clientDescriptor() {
+    const profile = this.#profile;
     return {
-      deviceId: this.#store.client.deviceId,
+      deviceId: profile.client.deviceId,
       name: `${this.#gateway.name || 'dsh-go-host'} (Hive)`,
       role: 'client',
       platform: hostPlatform(),
-      identityKey: this.#store.client.publicKey,
+      identityKey: profile.client.publicKey,
       clientVersion: this.#version,
     };
   }
@@ -256,7 +294,7 @@ export class RemoteManager extends EventEmitter {
   // ── Public State (strictly zero secrets) ──────────────────────────────────
 
   #status() {
-    if (!this.#store.signedIn) return this.#managerError ? 'error' : 'off';
+    if (!this.#profile.signedIn) return this.#managerError ? 'error' : 'off';
     return this.#hostTunnel?.status ?? (this.#managerError ? 'error' : 'off');
   }
 
@@ -265,16 +303,26 @@ export class RemoteManager extends EventEmitter {
   }
 
   state() {
+    const profile = this.#profile;
     const connectedIds = this.#peerPool.connectedHostIds;
     const connectedSet = new Set(connectedIds);
     return {
       v: 1,
-      serverUrl: this.#store.serverUrl,
-      signedIn: this.#store.signedIn,
-      account: this.#store.signedIn ? this.#store.account : null,
-      provider: this.#store.signedIn ? this.#store.provider : null,
-      hostOnly: this.#store.signedIn ? this.#store.hostOnly : false,
-      hostDeviceId: this.#store.host.deviceId,
+      serverUrl: this.#store.activeServerUrl,
+      activeServerUrl: this.#store.activeServerUrl,
+      servers: Object.values(this.#store.servers).map(item => ({
+        serverUrl: item.serverUrl,
+        signedIn: item.signedIn === true,
+        account: item.signedIn ? item.account : null,
+        provider: item.signedIn ? item.provider : null,
+        hostOnly: item.signedIn ? item.hostOnly : false,
+        active: item.serverUrl === this.#store.activeServerUrl,
+      })),
+      signedIn: profile.signedIn,
+      account: profile.signedIn ? profile.account : null,
+      provider: profile.signedIn ? profile.provider : null,
+      hostOnly: profile.signedIn ? profile.hostOnly : false,
+      hostDeviceId: profile.host.deviceId,
       hostIdentityKey: this.#hostPublicKey(),
       gatewayId: this.#gateway.id,
       status: this.#status(),
@@ -301,9 +349,10 @@ export class RemoteManager extends EventEmitter {
   // ── Token Refresh (single-flight per role) ────────────────────────────────
 
   #getRoleAccessToken(role, forceRefresh = false) {
-    const bucket = role === 'host' ? this.#store.host : this.#store.client;
+    const profile = this.#profile;
+    const bucket = role === 'host' ? profile.host : profile.client;
     const tokens = bucket?.tokens;
-    if (!this.#store.signedIn || !tokens?.accessToken) {
+    if (!profile.signedIn || !tokens?.accessToken) {
       return Promise.reject(new RemoteApiError('ACCOUNT_AUTH_REQUIRED', 'Not signed in to Remote server.'));
     }
     if (!forceRefresh && tokens.accessTokenExpiresAt > Date.now() + 60_000) {
@@ -319,10 +368,10 @@ export class RemoteManager extends EventEmitter {
         throw new RemoteApiError('ACCOUNT_AUTH_REQUIRED', 'Device refresh token expired; sign in again.');
       }
       const next = await api.refreshTokens(bucket.deviceId, tokens.refreshToken);
-      if (this.#closed || gen !== this.#authGen || !this.#store.signedIn || this.#store[role].deviceId !== bucket.deviceId) {
+      if (this.#closed || gen !== this.#authGen || !this.#profile.signedIn || this.#profile[role].deviceId !== bucket.deviceId) {
         throw new RemoteApiError('ACCOUNT_AUTH_REQUIRED', 'Sign-in changed during token refresh.');
       }
-      this.#store[role].tokens = next;
+      this.#profile[role].tokens = next;
       this.#saveStore();
       return next.accessToken;
     })().finally(() => {
@@ -336,10 +385,11 @@ export class RemoteManager extends EventEmitter {
 
   #startHostTunnel() {
     this.#stopHostTunnel();
-    if (this.#closed || !this.#store.signedIn || !this.#store.host.tokens?.accessToken) return;
+    const profile = this.#profile;
+    if (this.#closed || !profile.signedIn || !profile.host.tokens?.accessToken) return;
     const tunnel = this.#hostTunnel = new HostTunnel({
       api: this.#api,
-      deviceId: this.#store.host.deviceId,
+      deviceId: profile.host.deviceId,
       key: this.#hostKey(),
       getAccessToken: force => this.#getRoleAccessToken('host', force),
       hub: this.#hub,
@@ -381,39 +431,36 @@ export class RemoteManager extends EventEmitter {
 
   async setServer(serverUrl) {
     const canonical = normalizeServerUrl(serverUrl);
-    if (canonical === this.#store.serverUrl) return this.state();
-    this.#authGen++;
-    this.#cancelOAuthInternal();
-    this.#cancelPairingInternal(false);
-    if (this.#store.signedIn) await this.logout();
-    if (this.#closed) return this.state();
-    this.#authGen++;
-    this.#cancelOAuthInternal();
-    this.#cancelPairingInternal(false);
-    this.#store.serverUrl = canonical;
-    this.#api = new RemoteServerApi(canonical, { fetchImpl: this.#fetchImpl });
-    this.#managerError = null;
+    if (canonical === this.#store.activeServerUrl) return this.state();
+    this.#selectActiveServer(canonical);
     this.#saveStore();
     this.#changedSoon();
     return this.state();
   }
 
+  // Switching never revokes or rotates the profile being left; it stays signed in for a later switch back.
+  #selectActiveServer(serverUrl) {
+    if (!this.#store.servers[serverUrl]) this.#store.servers[serverUrl] = normalizeProfile(serverUrl, {});
+    this.#authGen++;
+    this.#cancelOAuthInternal();
+    this.#cancelPairingInternal(false);
+    this.#stopHostTunnel();
+    this.#peerPool.disconnect();
+    this.#refreshPromises.clear();
+    this.#store.activeServerUrl = serverUrl;
+    this.#api = new RemoteServerApi(serverUrl, { fetchImpl: this.#fetchImpl });
+    this.#hosts = [];
+    this.#managerError = null;
+    this.#startHostTunnel();
+  }
+
   async #applyOptionalServer(serverUrl) {
     if (!serverUrl) return;
     const canonical = normalizeServerUrl(serverUrl);
-    if (canonical !== this.#store.serverUrl) {
-      this.#authGen++;
-      this.#cancelOAuthInternal();
-      this.#cancelPairingInternal(false);
-      if (this.#store.signedIn) await this.logout();
-      if (this.#closed) return;
-      this.#authGen++;
-      this.#cancelOAuthInternal();
-      this.#cancelPairingInternal(false);
-      this.#store.serverUrl = canonical;
-      this.#api = new RemoteServerApi(canonical, { fetchImpl: this.#fetchImpl });
-      this.#saveStore();
-    }
+    if (canonical === this.#store.activeServerUrl) return;
+    this.#selectActiveServer(canonical);
+    this.#saveStore();
+    this.#changedSoon();
   }
 
   async #completeAccountLogin(accountToken, account, provider, { gen = this.#authGen, api = this.#api } = {}) {
@@ -466,12 +513,13 @@ export class RemoteManager extends EventEmitter {
     }
     if (this.#closed || gen !== this.#authGen) return this.state();
 
-    this.#store.signedIn = true;
-    this.#store.account = account;
-    this.#store.provider = provider;
-    this.#store.hostOnly = hostOnly;
-    this.#store.host.tokens = hostTokens;
-    this.#store.client.tokens = clientTokens;
+    const profile = this.#profile;
+    profile.signedIn = true;
+    profile.account = account;
+    profile.provider = provider;
+    profile.hostOnly = hostOnly;
+    profile.host.tokens = hostTokens;
+    profile.client.tokens = clientTokens;
     this.#managerError = null;
     this.#hosts = [];
     this.#saveStore();
@@ -496,10 +544,12 @@ export class RemoteManager extends EventEmitter {
     return this.#completeAccountLogin(res.token, res.account, 'password', { gen, api });
   }
 
-  async login2fa({ challengeToken, code } = {}) {
+  async login2fa({ challengeToken, code, serverUrl } = {}) {
     if (typeof challengeToken !== 'string' || !challengeToken || typeof code !== 'string' || !code.trim()) {
       throw new RemoteApiError('INVALID_ARGUMENT', 'challengeToken and code are required.');
     }
+    await this.#applyOptionalServer(serverUrl);
+    if (this.#closed) return this.state();
     const gen = this.#authGen;
     const api = this.#api;
     const res = await api.verify2fa(challengeToken, code);
@@ -697,12 +747,13 @@ export class RemoteManager extends EventEmitter {
       }
       if (this.#closed || entry.gen !== this.#authGen) return;
 
-      this.#store.signedIn = true;
-      this.#store.account = account;
-      this.#store.provider = 'pairing';
-      this.#store.hostOnly = hostOnly;
-      this.#store.host.tokens = tokens;
-      this.#store.client.tokens = clientTokens;
+    const profile = this.#profile;
+    profile.signedIn = true;
+    profile.account = account;
+    profile.provider = 'pairing';
+    profile.hostOnly = hostOnly;
+    profile.host.tokens = tokens;
+    profile.client.tokens = clientTokens;
       this.#managerError = null;
       this.#hosts = [];
       this.#saveStore();
@@ -851,7 +902,8 @@ export class RemoteManager extends EventEmitter {
   }
 
   async refreshHosts() {
-    if (!this.#store.signedIn || this.#store.hostOnly || !this.#store.client.tokens?.accessToken) {
+    const profile = this.#profile;
+    if (!profile.signedIn || profile.hostOnly || !profile.client.tokens?.accessToken) {
       this.#hosts = [];
       this.#changedSoon();
       return this.state();
@@ -860,7 +912,7 @@ export class RemoteManager extends EventEmitter {
     const api = this.#api;
     const listed = await this.#withClientToken(token => api.listDevices(token));
     if (this.#closed || gen !== this.#authGen) return this.state();
-    const others = listed.filter(item => item.deviceId !== this.#store.host.deviceId);
+    const others = listed.filter(item => item.deviceId !== profile.host.deviceId);
     const detailed = await Promise.all(others.map(async item => {
       try {
         const desc = await this.#withClientToken(token => api.getDeviceDescriptor(token, item.deviceId));
@@ -896,19 +948,20 @@ export class RemoteManager extends EventEmitter {
     if (typeof hostId !== 'string' || !hostId.trim()) {
       throw new RemoteApiError('INVALID_ARGUMENT', 'hostId is required.');
     }
-    if (!this.#store.signedIn) {
+    const profile = this.#profile;
+    if (!profile.signedIn) {
       throw new RemoteApiError('ACCOUNT_AUTH_REQUIRED', 'Sign in to Remote server first.');
     }
-    if (this.#store.hostOnly || !this.#store.client.tokens?.accessToken) {
+    if (profile.hostOnly || !profile.client.tokens?.accessToken) {
       throw new RemoteApiError('HOST_ONLY', 'Pairing-restricted login cannot connect to sibling hosts.');
     }
-    if (hostId === this.#store.host.deviceId) {
+    if (hostId === profile.host.deviceId) {
       throw new RemoteApiError('INVALID_ARGUMENT', 'Cannot connect to this host itself.');
     }
-    const pinned = this.#store.pins[hostId]?.identityKey ?? null;
-    const expectedServer = this.#store.serverUrl;
-    const expectedAccount = this.#store.account;
-    const expectedClientId = this.#store.client.deviceId;
+    const pinned = profile.pins[hostId]?.identityKey ?? null;
+    const expectedServer = profile.serverUrl;
+    const expectedAccount = profile.account;
+    const expectedClientId = profile.client.deviceId;
     await this.#peerPool.connect({
       api: this.#api,
       clientIdentity: { deviceId: expectedClientId, ...this.#clientKey() },
@@ -917,13 +970,13 @@ export class RemoteManager extends EventEmitter {
       hostId,
       pinnedKey: pinned,
       onPin: (id, identityKey, name) => {
-        if (this.#closed || !this.#store.signedIn
-          || this.#store.serverUrl !== expectedServer
-          || this.#store.account !== expectedAccount
-          || this.#store.client.deviceId !== expectedClientId) {
+        if (this.#closed || !profile.signedIn
+          || this.#store.activeServerUrl !== expectedServer
+          || profile.account !== expectedAccount
+          || profile.client.deviceId !== expectedClientId) {
           return;
         }
-        this.#store.pins[id] = { identityKey, name: name || '', pinnedAt: Date.now() };
+        profile.pins[id] = { identityKey, name: name || '', pinnedAt: Date.now() };
         this.#saveStore();
       },
       clientVersion: this.#version,
@@ -943,14 +996,15 @@ export class RemoteManager extends EventEmitter {
     if (typeof hostId !== 'string' || !hostId.trim()) {
       throw new RemoteApiError('INVALID_ARGUMENT', 'hostId is required.');
     }
-    if (!this.#store.signedIn) {
+    const profile = this.#profile;
+    if (!profile.signedIn) {
       throw new RemoteApiError('ACCOUNT_AUTH_REQUIRED', 'Sign in to Remote server first.');
     }
-    if (this.#store.hostOnly || !this.#store.client.tokens?.accessToken) {
+    if (profile.hostOnly || !profile.client.tokens?.accessToken) {
       throw new RemoteApiError('HOST_ONLY', 'Pairing-restricted login cannot manage sibling hosts.');
     }
     const id = hostId.trim();
-    if (id === this.#store.host.deviceId) {
+    if (id === profile.host.deviceId) {
       throw new RemoteApiError('INVALID_ARGUMENT', 'Cannot remove this host itself.');
     }
     const gen = this.#authGen;
@@ -958,8 +1012,8 @@ export class RemoteManager extends EventEmitter {
     await this.#withClientToken(token => api.revokeMembership(token, id));
     if (this.#closed || gen !== this.#authGen) return this.state();
     this.#peerPool.disconnect(id);
-    if (this.#store.pins[id]) {
-      delete this.#store.pins[id];
+    if (profile.pins[id]) {
+      delete profile.pins[id];
       this.#saveStore();
     }
     this.#hosts = this.#hosts.filter(h => h.id !== id);
@@ -973,28 +1027,18 @@ export class RemoteManager extends EventEmitter {
     this.#cancelPairingInternal(true);
     this.#peerPool.disconnect();
     this.#stopHostTunnel();
+    this.#refreshPromises.clear();
 
-    const api = this.#api;
-    const revoke = async role => {
-      try {
-        const token = await this.#getRoleAccessToken(role, false);
-        await api.revokeSelf(token);
-      } catch { /* best-effort */ }
-    };
-    if (this.#store.signedIn) {
-      await Promise.all([
-        revoke('host'),
-        this.#store.client?.tokens?.accessToken ? revoke('client') : Promise.resolve(),
-      ]);
-    }
+    const profile = this.#profile;
+    await this.#revokeProfile(profile);
     if (this.#closed) return this.state();
 
-    this.#store.signedIn = false;
-    this.#store.account = null;
-    this.#store.provider = null;
-    this.#store.hostOnly = false;
+    profile.signedIn = false;
+    profile.account = null;
+    profile.provider = null;
+    profile.hostOnly = false;
     // Fresh deviceId on next sign-in so a revoked id does not collide, while preserving gateway.key unification.
-    this.#store.host = {
+    profile.host = {
       deviceId: uuidV7(),
       useGatewayKey: true,
       privateKey: null,
@@ -1002,16 +1046,60 @@ export class RemoteManager extends EventEmitter {
       tokens: null,
     };
     const nextClientKey = generateKey();
-    this.#store.client = {
+    profile.client = {
       deviceId: uuidV7(),
       privateKey: toBase64Url(nextClientKey.privateKey),
       publicKey: toBase64Url(nextClientKey.publicKey),
       tokens: null,
     };
-    this.#hosts = [];
-    this.#managerError = null;
+    if (this.#profile === profile) {
+      this.#hosts = [];
+      this.#managerError = null;
+    }
     this.#saveStore();
     this.#changedSoon();
+    return this.state();
+  }
+
+  // Revokes one profile's device tokens against its own server; failures never block local state.
+  async #revokeProfile(profile) {
+    if (!profile?.signedIn) return;
+    const api = new RemoteServerApi(profile.serverUrl, { fetchImpl: this.#fetchImpl });
+    const revoke = async bucket => {
+      const tokens = bucket?.tokens;
+      if (!tokens?.accessToken) return;
+      try {
+        let accessToken = tokens.accessToken;
+        if (!(tokens.accessTokenExpiresAt > Date.now() + 60_000) && tokens.refreshToken && tokens.refreshTokenExpiresAt > Date.now()) {
+          accessToken = (await api.refreshTokens(bucket.deviceId, tokens.refreshToken)).accessToken;
+        }
+        await api.revokeSelf(accessToken);
+      } catch { /* best-effort */ }
+    };
+    await Promise.all([
+      revoke(profile.host),
+      profile.client?.tokens?.accessToken ? revoke(profile.client) : Promise.resolve(),
+    ]);
+  }
+
+  async removeServer(serverUrl) {
+    if (typeof serverUrl !== 'string' || !serverUrl.trim()) {
+      throw new RemoteApiError('INVALID_ARGUMENT', 'serverUrl is required.');
+    }
+    const canonical = normalizeServerUrl(serverUrl);
+    const removed = this.#store.servers[canonical];
+    if (!removed) return this.state();
+    if (canonical === this.#store.activeServerUrl) {
+      delete this.#store.servers[canonical];
+      const remaining = Object.keys(this.#store.servers);
+      const next = remaining.includes(DEFAULT_REMOTE_SERVER) ? DEFAULT_REMOTE_SERVER : (remaining[0] ?? DEFAULT_REMOTE_SERVER);
+      this.#selectActiveServer(next);
+    } else {
+      delete this.#store.servers[canonical];
+    }
+    this.#saveStore();
+    this.#changedSoon();
+    await this.#revokeProfile(removed);
     return this.state();
   }
 
@@ -1052,7 +1140,7 @@ export class RemoteManager extends EventEmitter {
       if (action === 'oauth-start') return send(res, 200, await this.startOAuth({ providerId: body.providerId, serverUrl: body.serverUrl }));
       if (action === 'oauth-cancel') return send(res, 200, this.cancelOAuth());
       if (action === 'login-password') return send(res, 200, await this.loginWithPassword({ email: body.email, password: body.password, serverUrl: body.serverUrl }));
-      if (action === 'login-2fa') return send(res, 200, await this.login2fa({ challengeToken: body.challengeToken, code: body.code }));
+      if (action === 'login-2fa') return send(res, 200, await this.login2fa({ challengeToken: body.challengeToken, code: body.code, serverUrl: body.serverUrl }));
       if (action === 'pair-start') return send(res, 200, await this.startPairing({ serverUrl: body.serverUrl }));
       if (action === 'pair-confirm') return send(res, 200, await this.confirmPairing({ code: body.code }));
       if (action === 'pair-cancel') return send(res, 200, await this.cancelPairing());
@@ -1061,6 +1149,7 @@ export class RemoteManager extends EventEmitter {
       if (action === 'disconnect-host') return send(res, 200, this.disconnectHost(body.hostId));
       if (action === 'remove-host') return send(res, 200, await this.removeHost(body.hostId));
       if (action === 'logout') return send(res, 200, await this.logout());
+      if (action === 'remove-server') return send(res, 200, await this.removeServer(body.serverUrl));
       return error(res, 400, 'bad-request', 'unknown remote-account action');
     } catch (failure) {
       const status = httpStatusForError(failure);

@@ -121,6 +121,8 @@ DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start
 - **智能路由回落**：已配对电脑优先走网关路径（局域网 → 自建 `dsh-go-relay/1` + 带内 WebRTC P2P）；离线或离开局域网且未配自建中继返回 `unreachable` 时，若同账号下存在同密钥在线 DSH Remote 主机，自动核验相同 32 字节公钥并回落至 DSH Remote（不绕过 `keyChanged` 校验），且无 DSH 引擎时保持 `hasDsh: false`（agents-only 模式正常工作）。
 - **多主机并发蜂巢**：客户端 `RemoteAccount` 按主机 ID 维护并发连接池；手机蜂巢可同时接入多台 DSH Remote 主机，桌面「设备」页登录后可一键让同账号下多台其他电脑并发「加入蜂巢 / 断开」。
 
+- **多服务端 profile**：`account.json` 为 v2（`activeServerUrl` + `servers[origin]`，每个 profile 自带 host/client 身份、token 与 pins）；`set-server` 只切换并恢复目标 profile 的 HostTunnel，不清旧服务端登录；`logout` 只注销当前 profile，`remove-server` 删除 profile；桌面「设备」页服务端列表（`remote_server_list.dart`）在已登录状态也能切换/添加。
+
 ## 界面
 
 参考现有的设计系统（`AppMotion`、`AdaptiveLayout`、`docs/design/polish-guide.md`），克制、信息密度高、不花哨。

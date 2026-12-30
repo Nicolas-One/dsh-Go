@@ -325,13 +325,18 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
           final backend = ref.read(relayBackendProvider);
           if (!backend.available) return null;
           final RelayAccountState account;
-          if (ref.read(relayAccountProvider).value case final loaded?) {
+          if (ref.read(currentRelayAccountProvider).value case final loaded?) {
             account = loaded;
           } else {
-            account = await ref
+            final selected = ref.read(relayServerProvider) ?? defaultRelayServer;
+            final loaded = await ref
                 .read(relayAccountProvider.future)
                 .timeout(const Duration(seconds: 5), onTimeout: () => const RelayAccountState())
                 .catchError((Object _) => const RelayAccountState());
+            // A state read from another server (or a timed-out placeholder)
+            // must not be used to find this computer's relay host.
+            if (loaded.origin != selected) return null;
+            account = loaded;
           }
           if (!ref.mounted || !account.signedIn) return null;
           final cached = matchingRelayHost(computer, account.hosts);
@@ -433,7 +438,7 @@ final hostNameProvider = Provider.autoDispose.family<String?, HostRef>((ref, hos
   return switch (host.kind) {
     HostKind.local => appL10n.commonThisPhone,
     HostKind.ssh => ref.watch(hostsProvider.select((s) => s.sshById(host.id)?.name)),
-    HostKind.relay => ref.watch(relayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
+    HostKind.relay => ref.watch(currentRelayAccountProvider.select((a) => a.value?.hostById(host.id)?.name)) ?? host.name,
     HostKind.computer =>
       host.isThisComputer
           ? appL10n.computerThisComputer

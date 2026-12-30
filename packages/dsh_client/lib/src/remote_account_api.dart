@@ -154,6 +154,7 @@ class RemoteAccountHost {
 class RemoteAccountState {
   const RemoteAccountState({
     this.serverUrl = '',
+    this.activeServerUrl = '',
     this.signedIn = false,
     this.account,
     this.provider,
@@ -166,11 +167,15 @@ class RemoteAccountState {
     this.pairing,
     this.oauth,
     this.hosts = const [],
+    this.servers = const [],
     this.connectedHostId,
     this.connectedHostIds = const [],
   });
 
   final String serverUrl;
+
+  /// Origin of the server the host is using now; equals [serverUrl].
+  final String activeServerUrl;
   final bool signedIn;
   final String? account;
   final String? provider;
@@ -183,6 +188,9 @@ class RemoteAccountState {
   final RemoteAccountPairing? pairing;
   final RemoteAccountOAuth? oauth;
   final List<RemoteAccountHost> hosts;
+
+  /// Every saved server profile the host knows, active one included.
+  final List<RemoteAccountServer> servers;
   final String? connectedHostId;
   final List<String> connectedHostIds;
 
@@ -190,6 +198,7 @@ class RemoteAccountState {
   bool operator ==(Object other) =>
       other is RemoteAccountState &&
       serverUrl == other.serverUrl &&
+      activeServerUrl == other.activeServerUrl &&
       signedIn == other.signedIn &&
       account == other.account &&
       provider == other.provider &&
@@ -202,12 +211,14 @@ class RemoteAccountState {
       pairing == other.pairing &&
       oauth == other.oauth &&
       _listEquals(hosts, other.hosts) &&
+      _listEquals(servers, other.servers) &&
       connectedHostId == other.connectedHostId &&
       _listEquals(connectedHostIds, other.connectedHostIds);
 
   @override
   int get hashCode => Object.hash(
     serverUrl,
+    activeServerUrl,
     signedIn,
     account,
     provider,
@@ -220,6 +231,7 @@ class RemoteAccountState {
     pairing,
     oauth,
     Object.hashAll(hosts),
+    Object.hashAll(servers),
     connectedHostId,
     Object.hashAll(connectedHostIds),
   );
@@ -228,12 +240,35 @@ class RemoteAccountState {
     final pairing = asMap(json['pairing']);
     final oauth = asMap(json['oauth']);
     final connectedHostIds = asStringList(json['connectedHostIds']);
+    final serverUrl = asString(json['serverUrl']) ?? '';
+    final activeServerUrl = asString(json['activeServerUrl']) ?? '';
+    final signedIn = json['signedIn'] == true;
+    final account = asString(json['account']);
+    final provider = asString(json['provider']);
+    final hostOnly = json['hostOnly'] == true;
+    // Older hosts send no server list: the current server stands alone.
+    final serversJson = asList(json['servers']);
+    final servers = serversJson != null
+        ? [for (final each in serversJson.map(asMapOrEmpty)) RemoteAccountServer.fromJson(each)]
+        : serverUrl.isEmpty
+        ? const <RemoteAccountServer>[]
+        : [
+            RemoteAccountServer(
+              serverUrl: serverUrl,
+              signedIn: signedIn,
+              account: account,
+              provider: provider,
+              hostOnly: hostOnly,
+              active: true,
+            ),
+          ];
     return RemoteAccountState(
-      serverUrl: asString(json['serverUrl']) ?? '',
-      signedIn: json['signedIn'] == true,
-      account: asString(json['account']),
-      provider: asString(json['provider']),
-      hostOnly: json['hostOnly'] == true,
+      serverUrl: serverUrl,
+      activeServerUrl: activeServerUrl.isEmpty ? serverUrl : activeServerUrl,
+      signedIn: signedIn,
+      account: account,
+      provider: provider,
+      hostOnly: hostOnly,
       hostDeviceId: asString(json['hostDeviceId']),
       hostIdentityKey: asString(json['hostIdentityKey']),
       gatewayId: asString(json['gatewayId']),
@@ -242,6 +277,7 @@ class RemoteAccountState {
       pairing: pairing == null ? null : RemoteAccountPairing.fromJson(pairing),
       oauth: oauth == null ? null : RemoteAccountOAuth.fromJson(oauth),
       hosts: [for (final each in asListOrEmpty(json['hosts']).map(asMapOrEmpty)) RemoteAccountHost.fromJson(each)],
+      servers: servers,
       connectedHostId: asString(json['connectedHostId']) ?? connectedHostIds.firstOrNull,
       connectedHostIds: connectedHostIds,
     );
@@ -255,6 +291,47 @@ class RemoteAccountState {
     }
     return true;
   }
+}
+
+/// One saved remote server profile the host keeps: its origin, sign-in state and whether it is active.
+class RemoteAccountServer {
+  const RemoteAccountServer({
+    required this.serverUrl,
+    this.signedIn = false,
+    this.account,
+    this.provider,
+    this.hostOnly = false,
+    this.active = false,
+  });
+
+  final String serverUrl;
+  final bool signedIn;
+  final String? account;
+  final String? provider;
+  final bool hostOnly;
+  final bool active;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RemoteAccountServer &&
+      serverUrl == other.serverUrl &&
+      signedIn == other.signedIn &&
+      account == other.account &&
+      provider == other.provider &&
+      hostOnly == other.hostOnly &&
+      active == other.active;
+
+  @override
+  int get hashCode => Object.hash(serverUrl, signedIn, account, provider, hostOnly, active);
+
+  static RemoteAccountServer fromJson(JsonMap json) => RemoteAccountServer(
+    serverUrl: asString(json['serverUrl']) ?? '',
+    signedIn: json['signedIn'] == true,
+    account: asString(json['account']),
+    provider: asString(json['provider']),
+    hostOnly: json['hostOnly'] == true,
+    active: json['active'] == true,
+  );
 }
 
 sealed class RemotePasswordLoginResult {
