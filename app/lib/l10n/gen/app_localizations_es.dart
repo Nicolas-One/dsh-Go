@@ -18671,7 +18671,7 @@ class L10nEs extends L10n {
 
   @override
   String get liveSettingsSubtitle =>
-      'Muestra el progreso en la barra de estado, la pantalla de bloqueo o la isla mientras DSH trabaja, espera tu confirmación o controla el teléfono';
+      'Solo se muestra brevemente en la isla de la barra de estado al esperar tu confirmación o al terminar/fallar un turno; en ejecución queda en la bandeja de notificaciones.';
 
   @override
   String get liveSettingsFooter =>

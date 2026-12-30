@@ -254,15 +254,17 @@ NotifyPost postFor(ChatAlert alert, {bool reAlert = true}) => NotifyPost(
   group: notifyGroup(alert.host, alert.sessionId),
   key: alert.key,
   attention: alert.kind.attention,
-  title: alert.title,
-  text: alert.text,
+  // The notification title is the short kind: HyperOS/iOS draw it in the
+  // island capsule; the conversation title leads the body lines instead.
+  title: alertShortTitle(alert.kind),
+  text: '${alert.title} · ${alert.text}',
   publicText: alert.kind.publicText,
   sessionId: alert.sessionId,
   host: alert.host,
   kind: alert.kind.name,
   eventId: alert.eventId,
   canApprove: alert.canApprove,
-  fullText: alert.fullText,
+  fullText: alert.fullText == null ? null : '${alert.title} · ${alert.fullText}',
   requestToken: alert.petToken,
   reAlert: reAlert,
 );

@@ -325,6 +325,8 @@ void main() {
       for (final item in cases) {
         expect(item.focusChip, isNotNull);
         expect(item.focusChip!.runes.length, inInclusiveRange(1, 6), reason: '${locale.languageCode}: ${item.focusChip}');
+        // The Dynamic Island (Android/iOS) uses the short chip; the long title stays card-only.
+        expect(item.chip.runes.length, inInclusiveRange(1, 12), reason: '${locale.languageCode}: ${item.chip}');
       }
     }
   });

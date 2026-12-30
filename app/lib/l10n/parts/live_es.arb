@@ -28,7 +28,7 @@
   "livePublicFailed": "DSH encontró un error",
   "liveSettingsTitle": "Actividad en vivo",
   "liveSettingsSwitch": "Mostrar Actividad en vivo",
-  "liveSettingsSubtitle": "Muestra el progreso en la barra de estado, la pantalla de bloqueo o la isla mientras DSH trabaja, espera tu confirmación o controla el teléfono",
+  "liveSettingsSubtitle": "Solo se muestra brevemente en la isla de la barra de estado al esperar tu confirmación o al terminar/fallar un turno; en ejecución queda en la bandeja de notificaciones.",
   "liveSettingsFooter": "Usa Android 16 Live Updates y HyperOS Focus: compatible con Pixel, OPPO/OnePlus/realme ColorOS 16 (Fluid Cloud), Honor MagicOS 10 (Magic Capsule), Xiaomi/Redmi HyperOS 3.1+ (Super Island) y Focus, Samsung One UI 8+ (Now Bar) y vivo OriginOS 6 global.",
   "liveUnsupported": "No compatible con este sistema",
   "liveBlockedTitle": "Actividad en vivo desactivada",

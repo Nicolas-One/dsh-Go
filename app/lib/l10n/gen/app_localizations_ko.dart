@@ -17702,7 +17702,7 @@ class L10nKo extends L10n {
   String get liveSettingsSwitch => '실시간 알림 표시';
 
   @override
-  String get liveSettingsSubtitle => '작업 중이거나 확인을 기다리거나 휴대폰을 제어할 때 상태 표시줄, 잠금 화면, 다이내믹 아일랜드에 진행 상황을 표시해요';
+  String get liveSettingsSubtitle => '확인 대기 또는 턴 완료/오류일 때만 상태 표시줄 아일랜드에 잠깐 표시되고, 실행 중에는 알림창에만 표시됩니다.';
 
   @override
   String get liveSettingsFooter =>

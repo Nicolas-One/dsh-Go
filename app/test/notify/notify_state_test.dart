@@ -152,7 +152,7 @@ void main() {
     );
     expect(post.canApprove, isTrue);
     expect(post.toMap(), containsPair('canApprove', true));
-    expect(post.fullText, '运行：echo ok');
+    expect(post.fullText, '部署 · 运行：echo ok');
   });
 
   group('NotifyTap.fromMap', () {
@@ -215,7 +215,8 @@ void main() {
       expect(post.group, 'local:local|s1');
       expect(post.key, 'e1');
       expect(post.attention, isTrue);
-      expect(post.title, '修复登录按钮');
+      expect(post.title, '待确认');
+      expect(post.text, contains('修复登录按钮'));
       expect(post.publicText, '有一步等你确认');
       expect(container.read(chatAlertsProvider), isNull);
     });

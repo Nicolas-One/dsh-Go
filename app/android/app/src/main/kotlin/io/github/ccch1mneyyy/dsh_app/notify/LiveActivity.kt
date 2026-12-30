@@ -181,6 +181,18 @@ internal fun formatLiveExpandedBody(
 }
 
 /**
+ * The live notification's title: the short island word (focusChip, then chip), else the app name.
+ * Never the conversation title: HyperOS draws the notification title in its island capsule, so a
+ * long conversation title there is clipped into noise ([XiaomiFocus.shortWord] semantics).
+ */
+internal fun liveNotificationTitle(c: LiveContent): String =
+    listOfNotNull(c.focusChip, c.chip)
+        .map { it.trim() }
+        .firstOrNull { it.isNotEmpty() }
+        ?.let { XiaomiFocus.fitIslandWord(it, c.kind) }
+        ?: AppStrings.APP_NAME
+
+/**
  * The live activity: one ongoing notification (channel [CHANNEL], id [ID]) while DSH works, waits
  * on the person or drives the phone, asking Android 16 to promote it to a Live Update: the status
  * bar chip, the top of the shade, the lock screen. HyperOS 3.1+, ColorOS 16, MagicOS 10, Pixel,
@@ -711,7 +723,7 @@ object LiveActivity {
         val builder = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_dsh)
             .setColor(color)
-            .setContentTitle(PhoneNotificationMarker.label(c.title))
+            .setContentTitle(PhoneNotificationMarker.label(liveNotificationTitle(c)))
             .setContentText(bodyText.ifEmpty { null })
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -720,7 +732,12 @@ object LiveActivity {
             .setPublicVersion(publicVersion(ctx, c, color))
             .setContentIntent(openIntent(ctx, c))
             .setTimeoutAfter(if (c.ending) ENDING_TIMEOUT_MS else TIMEOUT_MS)
-            .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        // Running updates stay ordinary ongoing notifications in the shade: the system island
+        // capsule has a fixed width and hides the status bar's other icons; only waiting and
+        // finish moments ask to be raised into it (briefly).
+        if (c.promoted) {
+            builder.addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        }
         badgeSubText?.let(builder::setSubText)
         val since = c.sinceMs
         if (since != null && !c.ending) builder.setWhen(since).setShowWhen(true).setUsesChronometer(true) else builder.setShowWhen(false)
@@ -732,14 +749,14 @@ object LiveActivity {
                         .setProgressSegments(listOf(Notification.ProgressStyle.Segment(1).setColor(color)))
                         .setProgressIndeterminate(true)
                 } else {
-                    Notification.BigTextStyle().bigText(expandedBody)
+                    Notification.BigTextStyle().bigText(expandedBody).setBigContentTitle(liveNotificationTitle(c))
                 },
             )
             c.chipWords?.let(builder::setShortCriticalText)
         } else if (c.busy) {
             builder.setProgress(0, 0, true)
         } else {
-            builder.setStyle(Notification.BigTextStyle().bigText(expandedBody))
+            builder.setStyle(Notification.BigTextStyle().bigText(expandedBody).setBigContentTitle(liveNotificationTitle(c)))
         }
 
         val focusActions = ArrayList<Pair<XiaomiFocus.ActionRef, Notification.Action>>(2)
@@ -787,7 +804,9 @@ object LiveActivity {
         }
 
         val icon = picture?.let(Icon::createWithBitmap) ?: Icon.createWithResource(ctx, R.mipmap.ic_launcher)
-        XiaomiFocus.apply(ctx, builder, c, icon, locked = locked, actions = focusActions)
+        // Same rule for the HyperOS focus capsule: the running template is not attached, so the
+        // system does not draw a wide capsule over the status bar while a run continues.
+        if (c.promoted) XiaomiFocus.apply(ctx, builder, c, icon, locked = locked, actions = focusActions)
         val notification = builder.build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             lastPromotable = runCatching {

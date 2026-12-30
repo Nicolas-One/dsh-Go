@@ -35,7 +35,7 @@ struct DSHLiveActivityWidget: Widget {
         DynamicIslandExpandedRegion(.center) {
           let showStale = stale && state.isRunning && !state.isWaiting
           VStack(alignment: .leading, spacing: 2) {
-            Text(state.title.isEmpty ? state.chip : state.title)
+            Text(state.chip.isEmpty ? "DSH Go" : state.chip)
               .font(.system(size: 15, weight: .semibold))
               .foregroundStyle(Color.white)
               .lineLimit(1)

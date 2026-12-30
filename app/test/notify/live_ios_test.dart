@@ -97,6 +97,19 @@ void main() {
     expect(channel.sent.last['enabled'], isFalse);
   });
 
+  test('Dynamic Island renders the short chip while the lock screen card keeps the title', () async {
+    final channel = _Channel();
+    final container = _container(channel);
+    addTearDown(container.dispose);
+    container.listen<void>(liveActivityBridgeProvider, (_, _) {});
+    await pumpEventQueue();
+
+    final activity = channel.sent.single['activity']! as Map;
+    expect(activity['title'], 'Private conversation');
+    expect(activity['chip'], '思考中');
+    expect((activity['chip']! as String).runes.length, lessThanOrEqualTo(6));
+  });
+
   test('停止 only where the floating pet could stop, on the card about its conversation', () {
     bool canStop(PetState pet, {PetTarget target = _target}) {
       final container = _container(_Channel(), pet: pet);

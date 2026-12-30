@@ -18451,7 +18451,7 @@ class L10nEn extends L10n {
 
   @override
   String get liveSettingsSubtitle =>
-      'Show progress in the status bar, lock screen, or island while DSH works, waits on you, or controls the phone';
+      'Briefly shows in the status bar island when you need to confirm or a turn ends; while running it stays in the shade.';
 
   @override
   String get liveSettingsFooter =>

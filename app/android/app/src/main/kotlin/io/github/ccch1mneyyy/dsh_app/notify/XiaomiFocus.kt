@@ -119,6 +119,7 @@ object XiaomiFocus {
      * The template for [c]: the pet (or the app icon) and the short chip in the island, the title
      * and line in the card. When [locked] is true, conversation title/text/actions are redacted to
      * [LiveContent.publicText] and [AppStrings.APP_NAME] so HyperOS lock screens never leak private content.
+     * The ticker only repeats the short word so the status bar never scrolls the conversation title.
      * Long titles and lines are cut to stay within [PARAM_MAX_BYTES].
      */
     fun param(
@@ -130,7 +131,9 @@ object XiaomiFocus {
         val word = shortWord(c, locked = locked)
         val proto = protocolVersion.coerceIn(1, 3)
         val visibleActions = if (locked) emptyList() else actions.take(MAX_ACTIONS)
-        var title = if (locked) AppStrings.APP_NAME else c.title
+        // The card title is the short island word too: HyperOS draws it in the
+        // island/capsule, so the conversation title never reaches the island.
+        var title = if (locked) AppStrings.APP_NAME else word
         var text = if (locked) c.publicText else c.text
         while (true) {
             val json = Json.write(template(c, word, title, text, proto, visibleActions, locked))
@@ -165,7 +168,7 @@ object XiaomiFocus {
         val ticker = if (locked) {
             text.ifEmpty { word }
         } else {
-            "$word · $title"
+            word
         }
         val v2 = LinkedHashMap<String, Any?>().apply {
             put("protocol", protocolVersion)

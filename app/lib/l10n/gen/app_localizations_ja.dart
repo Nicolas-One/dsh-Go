@@ -17672,7 +17672,7 @@ class L10nJa extends L10n {
   String get liveSettingsSwitch => 'ライブアクティビティを表示';
 
   @override
-  String get liveSettingsSubtitle => '作業中・確認待ち・スマホ操作中に、進捗をステータスバーやロック画面、Dynamic Islandに表示します';
+  String get liveSettingsSubtitle => '確認待ちやターンの完了・失敗時のみ、ステータスバーの島に短く表示します。実行中は通知シェードにのみ表示します。';
 
   @override
   String get liveSettingsFooter =>

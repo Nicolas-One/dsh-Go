@@ -17,8 +17,9 @@ struct DSHLiveAttributes: ActivityAttributes {
     var kind: String
     /// The pet state its picture is from.
     var mood: String
-    /// The conversation's title, masked. Dynamic Island shows it directly; the lock screen
-    /// marks it `.privacySensitive()` so iOS redacts it while locked per user settings.
+    /// The conversation's title, masked. Shown only in the lock screen card; the Dynamic
+    /// Island uses the short `chip` instead, and the lock screen marks the title
+    /// `.privacySensitive()` so iOS redacts it while locked per user settings.
     var title: String
     /// What is going on, in words fit for the lock screen.
     var text: String

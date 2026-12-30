@@ -17625,7 +17625,7 @@ class L10nZh extends L10n {
   String get liveSettingsSwitch => '显示实时活动';
 
   @override
-  String get liveSettingsSubtitle => '干活、等你确认或操控手机时，把进度挂在状态栏、锁屏或灵动岛上';
+  String get liveSettingsSubtitle => '等你确认或一轮完成/出错时，在状态栏或灵动岛短暂显示；运行中只在通知栏保留进度。';
 
   @override
   String get liveSettingsFooter =>

@@ -119,6 +119,25 @@ class XiaomiFocusTest {
         assertEquals("允许本次", second["actionTitle"])
     }
 
+    @Test fun unlockedTickerAndIslandStayShortWhileCardKeepsConversationTitle() {
+        val c = sample(
+            kind = LiveContent.Kind.RUNNING,
+            title = "dsh-go 支持多服务端与灵动岛通知标题修复",
+            text = "正在思考 · 2 个对话在跑",
+            chip = "Thinking",
+            focusChip = "思考中",
+        )
+        val v2 = parseV2(XiaomiFocus.param(c, locked = false))
+        assertEquals("思考中", v2["ticker"])
+        assertEquals("思考中", v2["aodTitle"])
+        assertFalse((v2["ticker"] as String).contains("dsh-go"))
+        val island = v2["param_island"] as Map<*, *>
+        assertFalse(Json.write(island).contains("dsh-go"))
+        val base = v2["baseInfo"] as Map<*, *>
+        assertEquals(c.title, base["title"])
+        assertEquals("正在思考 · 2 个对话在跑", base["content"])
+    }
+
     @Test fun protocolVersionIsClampedAndByteCapHoldsWithActions() {
         val huge = sample(
             kind = LiveContent.Kind.WAITING,

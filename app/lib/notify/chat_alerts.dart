@@ -73,6 +73,16 @@ enum AlertKind {
   };
 }
 
+/// Short notification title for the status bar / Dynamic Island: the kind,
+/// never the conversation title (which stays in the text lines).
+String alertShortTitle(AlertKind kind) => switch (kind) {
+  AlertKind.done => appL10n.liveChipDone,
+  AlertKind.failed => appL10n.liveChipFailed,
+  AlertKind.stopped => appL10n.commonStopped,
+  AlertKind.approval => appL10n.liveChipApproval,
+  AlertKind.question => appL10n.liveChipQuestion,
+};
+
 /// One thing worth telling the person about.
 class ChatAlert {
   const ChatAlert({

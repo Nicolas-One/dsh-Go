@@ -69,6 +69,14 @@ data class LiveContent(
     /** Still going: an indeterminate bar, refreshed while it lasts. */
     val busy: Boolean get() = kind == Kind.PHONE || kind == Kind.RUNNING
 
+    /**
+     * Whether this update asks the system to raise it into the status-bar capsule / island.
+     * Only waiting (needs the person) and the short finish updates do: a running update stays
+     * an ordinary ongoing notification in the shade, since the OS capsule has a system-fixed
+     * width and hides the status bar's other icons while it is up.
+     */
+    val promoted: Boolean get() = kind == Kind.WAITING || ending
+
     /** A finish, shown for a moment: posted with a short timeout in case no update follows. */
     val ending: Boolean get() = kind == Kind.DONE || kind == Kind.FAILED
 

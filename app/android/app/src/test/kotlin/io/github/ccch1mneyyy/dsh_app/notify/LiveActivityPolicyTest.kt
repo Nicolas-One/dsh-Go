@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.notify
 
+import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import io.github.ccch1mneyyy.dsh_app.runtime.VendorSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -231,5 +232,26 @@ class LiveActivityPolicyTest {
             "Processing",
             formatLiveExpandedBody("Processing", badgeCount = 2, locked = false, processingApproval = true),
         )
+    }
+
+    @Test fun notificationTitleUsesTheShortIslandWordNeverTheConversationTitle() {
+        val longTitle = "dsh-go 支持多服务端与灵动岛通知标题修复"
+        fun content(focusChip: String?, chip: String?) = LiveContent(
+            kind = LiveContent.Kind.WAITING,
+            title = longTitle,
+            text = "等你确认",
+            chip = chip,
+            publicText = "DSH 等你确认",
+            focusChip = focusChip,
+        )
+        assertEquals("待确认", liveNotificationTitle(content("待确认", "Approve")))
+        assertEquals("Wait", liveNotificationTitle(content(null, "Approve")))
+        assertEquals("Work", liveNotificationTitle(content(null, "Working")))
+        // No chip at all: the app name, never the long conversation title.
+        val bare = content(null, null)
+        assertEquals(AppStrings.APP_NAME, liveNotificationTitle(bare))
+        assertFalse(liveNotificationTitle(bare).contains("dsh-go"))
+        // Long chips still come out within the island's short-word budget.
+        assertEquals("修一下非常长", liveNotificationTitle(content(null, "修一下非常长的登录页面")))
     }
 }
