@@ -4373,6 +4373,11 @@ class L10nJa extends L10n {
   }
 
   @override
+  String botsInterruptedCount(int count) {
+    return '$count件中断';
+  }
+
+  @override
   String botsNestedCount(int count) {
     return '配下 $count体を含む';
   }
@@ -4429,6 +4434,12 @@ class L10nJa extends L10n {
 
   @override
   String get botsTeamStandby => '全員待機中';
+
+  @override
+  String get botsTeamAllDone => 'すべて完了';
+
+  @override
+  String get botsMembersInterrupted => '強制終了または中断されたメンバーがいます';
 
   @override
   String get botsMembers => 'メンバー';
@@ -5815,6 +5826,17 @@ class L10nJa extends L10n {
 
   @override
   String get botsTeamModeUnsupported => 'この接続ではまだチームモードを切り替えられません';
+
+  @override
+  String get botsMemberFilterAll => 'すべて';
+
+  @override
+  String get botsMemberSearchHint => 'メンバーを検索';
+
+  @override
+  String botsTeamRunningOfTotal(int running, int total) {
+    return '$running 実行中 / 全 $total';
+  }
 
   @override
   String get brandXiaomi => 'Xiaomi / Redmi';
@@ -30319,6 +30341,12 @@ class L10nJa extends L10n {
 
   @override
   String get stateNotRunning => '停止中';
+
+  @override
+  String get stateInterrupted => '中断';
+
+  @override
+  String get stateAbnormal => '異常';
 
   @override
   String get stateAgentOneShot => '単発';

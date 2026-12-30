@@ -66,6 +66,8 @@
   "stateEngineDisconnected": "Motor desconectado",
   "stateAgentError": "Error",
   "stateNotRunning": "Detenido",
+  "stateInterrupted": "Interrumpido",
+  "stateAbnormal": "Anómalo",
   "stateAgentOneShot": "Una sola vez",
   "stateAgentContinuable": "Reanudable",
   "stateAgentExternal": "Tarea externa",

@@ -66,6 +66,8 @@
   "stateEngineDisconnected": "Engine disconnected",
   "stateAgentError": "Error",
   "stateNotRunning": "Not running",
+  "stateInterrupted": "Interrupted",
+  "stateAbnormal": "Abnormal",
   "stateAgentOneShot": "One-shot",
   "stateAgentContinuable": "Continuable",
   "stateAgentExternal": "External task",

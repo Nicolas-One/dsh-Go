@@ -30,7 +30,7 @@ import '../../runtime/runtime_state.dart' show localRuntimeProvider;
 import '../../speech/read_aloud.dart';
 import '../remote/agents_page.dart' show AgentsPage;
 import '../speech/voice_call_page.dart';
-import '../../state/agents_state.dart' show subagentParentProvider;
+import '../../state/agents_state.dart' show AgentTeamStatus, headerAgentsProvider, subagentParentProvider;
 import '../../state/attachments.dart';
 import '../../state/balance_state.dart';
 import '../../state/chat_error_text.dart';
@@ -2069,6 +2069,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final remoteStatus = local ? null : watchHostStatus(ref, host, showRelayPath: true);
     // The link and the conversation recover separately, even on the same client.
     final linkReady = remoteStatus?.tone == StatusTone.ok;
+    // Only a root/Lead conversation follows its team: while any member still
+    // runs or has not finished, the chat is still working; a forced stop
+    // leaves it interrupted, never a quiet finished chat.
+    final agents = sessionId == null ? null : ref.watch(headerAgentsProvider(sessionId));
+    final teamStatus = agents == null || agents.isChild || !(agents.hasTeam || agents.children > 0)
+        ? null
+        : agents.status;
+    final teamWorking =
+        teamStatus == AgentTeamStatus.working ||
+        (teamStatus == AgentTeamStatus.interrupted && agents!.running > 0);
+    final teamInterrupted = teamStatus == AgentTeamStatus.interrupted;
     // The live region reads out what is waiting, or how the turn ended.
     final spoken = approval != null
         ? approvalText(approval)
@@ -2081,7 +2092,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             streamLost: chat?.streamLost ?? false,
             syncing: chat?.syncing ?? false,
             connection: chat?.connection,
-            running: chat?.running ?? false,
+            running: (chat?.running ?? false) || teamWorking,
+            interrupted: teamInterrupted,
             stopping: chat?.stopping ?? false,
             waiting: approval != null
                 ? l10n.commonWaitingApproval
@@ -2794,6 +2806,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     required bool syncing,
     required DshConnectionState? connection,
     required bool running,
+    required bool interrupted,
     required bool stopping,
     required String? waiting,
     String? spoken,
@@ -2817,6 +2830,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     }
     if (running) {
       return HeaderStatus(StatusTone.busy, appL10n.chatGenerating, spoken: spoken);
+    }
+    if (interrupted) {
+      return HeaderStatus(StatusTone.warn, appL10n.botsMembersInterrupted, spoken: spoken);
     }
     return null;
   }

@@ -4382,6 +4382,11 @@ class L10nKo extends L10n {
   }
 
   @override
+  String botsInterruptedCount(int count) {
+    return '$count개 중단됨';
+  }
+
+  @override
   String botsNestedCount(int count) {
     return '하위 에이전트 $count개 포함';
   }
@@ -4438,6 +4443,12 @@ class L10nKo extends L10n {
 
   @override
   String get botsTeamStandby => '모두 대기 중';
+
+  @override
+  String get botsTeamAllDone => '모두 완료';
+
+  @override
+  String get botsMembersInterrupted => '강제 종료되거나 중단된 멤버가 있습니다';
 
   @override
   String get botsMembers => '멤버';
@@ -5825,6 +5836,17 @@ class L10nKo extends L10n {
 
   @override
   String get botsTeamModeUnsupported => '이 연결에서는 아직 팀 모드를 전환할 수 없어요';
+
+  @override
+  String get botsMemberFilterAll => '전체';
+
+  @override
+  String get botsMemberSearchHint => '멤버 검색';
+
+  @override
+  String botsTeamRunningOfTotal(int running, int total) {
+    return '$running 실행 중 / 총 $total';
+  }
 
   @override
   String get brandXiaomi => '샤오미 / Redmi';
@@ -30374,6 +30396,12 @@ class L10nKo extends L10n {
 
   @override
   String get stateNotRunning => '실행 중이 아님';
+
+  @override
+  String get stateInterrupted => '중단됨';
+
+  @override
+  String get stateAbnormal => '비정상';
 
   @override
   String get stateAgentOneShot => '일회성';

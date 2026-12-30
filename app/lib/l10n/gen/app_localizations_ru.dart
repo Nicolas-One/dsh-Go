@@ -4734,6 +4734,11 @@ class L10nRu extends L10n {
   }
 
   @override
+  String botsInterruptedCount(int count) {
+    return '$count прервано';
+  }
+
+  @override
   String botsNestedCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -4830,6 +4835,12 @@ class L10nRu extends L10n {
 
   @override
   String get botsTeamStandby => 'Все в ожидании';
+
+  @override
+  String get botsTeamAllDone => 'Все выполнено';
+
+  @override
+  String get botsMembersInterrupted => 'Есть принудительно остановленные или прерванные участники';
 
   @override
   String get botsMembers => 'Участники';
@@ -6325,6 +6336,17 @@ class L10nRu extends L10n {
 
   @override
   String get botsTeamModeUnsupported => 'Это подключение ещё не поддерживает переключение режима команды';
+
+  @override
+  String get botsMemberFilterAll => 'Все';
+
+  @override
+  String get botsMemberSearchHint => 'Поиск участников';
+
+  @override
+  String botsTeamRunningOfTotal(int running, int total) {
+    return 'Выполняется $running / всего $total';
+  }
 
   @override
   String get brandXiaomi => 'Xiaomi / Redmi';
@@ -32972,6 +32994,12 @@ class L10nRu extends L10n {
 
   @override
   String get stateNotRunning => 'Не запущен';
+
+  @override
+  String get stateInterrupted => 'Прервано';
+
+  @override
+  String get stateAbnormal => 'Аномалия';
 
   @override
   String get stateAgentOneShot => 'Разовый';

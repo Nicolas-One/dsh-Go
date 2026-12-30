@@ -8083,6 +8083,12 @@ abstract class L10n {
   /// **'{count} 个出错'**
   String botsFailedCount(int count);
 
+  /// No description provided for @botsInterruptedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个已中断'**
+  String botsInterruptedCount(int count);
+
   /// No description provided for @botsNestedCount.
   ///
   /// In zh, this message translates to:
@@ -8178,6 +8184,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'都在待命'**
   String get botsTeamStandby;
+
+  /// No description provided for @botsTeamAllDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部完成'**
+  String get botsTeamAllDone;
+
+  /// No description provided for @botsMembersInterrupted.
+  ///
+  /// In zh, this message translates to:
+  /// **'有成员被强制结束或中断'**
+  String get botsMembersInterrupted;
 
   /// No description provided for @botsMembers.
   ///
@@ -10638,6 +10656,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'这条连接还切换不了团队模式'**
   String get botsTeamModeUnsupported;
+
+  /// No description provided for @botsMemberFilterAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get botsMemberFilterAll;
+
+  /// No description provided for @botsMemberSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索成员'**
+  String get botsMemberSearchHint;
+
+  /// No description provided for @botsTeamRunningOfTotal.
+  ///
+  /// In zh, this message translates to:
+  /// **'{running} 运行中 / 共 {total}'**
+  String botsTeamRunningOfTotal(int running, int total);
 
   /// No description provided for @brandXiaomi.
   ///
@@ -55342,6 +55378,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'未运行'**
   String get stateNotRunning;
+
+  /// No description provided for @stateInterrupted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已中断'**
+  String get stateInterrupted;
+
+  /// No description provided for @stateAbnormal.
+  ///
+  /// In zh, this message translates to:
+  /// **'异常'**
+  String get stateAbnormal;
 
   /// No description provided for @stateAgentOneShot.
   ///

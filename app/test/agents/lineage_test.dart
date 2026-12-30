@@ -20,6 +20,7 @@ import 'package:dsh_app/ui/chat/empty_state.dart';
 import 'package:dsh_app/ui/chat/model_sheet.dart';
 import 'package:dsh_app/ui/chat/widgets/live_clock.dart';
 import 'package:dsh_app/ui/session/session_detail_page.dart';
+import 'package:dsh_app/ui/common/status_dot.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_app/ui/theme/theme.dart' show GlassSurface;
 import 'package:dsh_client/dsh_client.dart';
@@ -52,9 +53,9 @@ ChatState _childChat() => ChatState(
   items: [user(1, '审查 lib/auth 下的改动，结果用 send_message 发回上级对话。'), assistant(2, '改动没问题：提交中禁用按钮，`finally` 里复位。建议补一个连点测试。')],
 );
 
-List<Override> _overrides(ChatHarness harness) => [
+List<Override> _overrides(ChatHarness harness, {Map<String, SessionSummary>? sessions}) => [
   ...harness.overrides,
-  ...agentsOverrides(sampleAgentSessions()),
+  ...agentsOverrides(sessions ?? sampleAgentSessions()),
   workspaceSourceProvider.overrideWith((ref, id) => null),
   workspaceRootProvider.overrideWith((ref, id) => null),
 ];
@@ -104,8 +105,11 @@ void main() {
       expect(find.text('对照官方文档'), findsOneWidget);
       expect(find.text('已完成'), findsWidgets);
       expect(find.text('运行中'), findsOneWidget);
-      expect(find.text('出错'), findsOneWidget);
+      expect(find.text('异常'), findsOneWidget);
       expect(find.text('派活记录'), findsOneWidget);
+      // Rows carry the task title, the member name and the model.
+      expect(find.textContaining('reviewer'), findsWidgets);
+      expect(find.textContaining('V41 Flash'), findsWidgets);
       // The running child's time ticks from its open turn.
       expect(find.textContaining('47 秒'), findsOneWidget);
       // The nested child sits one indent further in.
@@ -131,12 +135,16 @@ void main() {
   });
 
   group('header', () {
-    testWidgets('the hidden busy dot stops ticking once no child runs (#1094)', (tester) async {
+    testWidgets('the status dot always shows the aggregate colour (#1094)', (tester) async {
       Finder mutedDot() => find.descendant(
         of: find.byType(HeaderAgentsKey),
         matching: find.byWidgetPredicate((w) => w is TickerMode && !w.enabled),
       );
       await _pumpChat(tester, parentId);
+      final dot = find.byKey(const ValueKey('agents-status-dot'));
+      expect(dot, findsOneWidget);
+      // One child was forced to stop: the aggregate is abnormal (red).
+      expect(tester.widget<StatusDot>(dot).tone, StatusTone.error);
       expect(mutedDot(), findsNothing);
 
       final idle = {
@@ -157,15 +165,16 @@ void main() {
       );
       await pumpFrames(tester, 6);
       expect(find.byType(HeaderAgentsKey), findsOneWidget);
-      expect(mutedDot(), findsOneWidget);
+      expect(find.byKey(const ValueKey('agents-status-dot')), findsOneWidget);
+      expect(mutedDot(), findsNothing);
     });
 
     testWidgets('「N 个子代理」 opens the sheet; a row opens the child', (tester) async {
       final container = await _pumpChat(tester, parentId);
       final key = find.byType(HeaderAgentsKey);
       expect(key, findsOneWidget);
-      expect(find.descendant(of: key, matching: find.text('3')), findsOneWidget);
-      expect(find.bySemanticsLabel('3 个子代理，1 个运行中'), findsOneWidget);
+      expect(find.descendant(of: key, matching: find.text('1/3')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'3 个子代理.*1 运行中 / 共 3')), findsOneWidget);
       await tester.tap(key);
       await pumpFrames(tester, 8);
       expect(find.byType(LineageSheet), findsOneWidget);
@@ -185,7 +194,7 @@ void main() {
       // 「‹ 上级对话」 replaces ≡, so there is no 新对话 key to mirror it.
       expect(find.byKey(const ValueKey('chat-new-chat')), findsNothing);
       // Its own child: one more level down.
-      expect(find.descendant(of: find.byType(HeaderAgentsKey), matching: find.text('1')), findsOneWidget);
+      expect(find.descendant(of: find.byType(HeaderAgentsKey), matching: find.text('0/1')), findsOneWidget);
       await tester.tap(find.byType(HeaderBackKey));
       await pumpFrames(tester, 4);
       expect(container.read(currentSessionProvider), parentId);
@@ -282,7 +291,7 @@ void main() {
       final glyph = tester.getRect(
         find.descendant(of: find.byType(HeaderAgentsKey), matching: find.byType(SizedBox)).first,
       );
-      final count = tester.getRect(find.descendant(of: find.byType(HeaderAgentsKey), matching: find.text('3')));
+      final count = tester.getRect(find.descendant(of: find.byType(HeaderAgentsKey), matching: find.text('1/3')));
       expect(glyph.left - capsule.left, closeTo(HeaderAgentsKey.padding, 0.01));
       expect(capsule.right - count.right, closeTo(HeaderAgentsKey.padding, 0.01));
       expect(glyph.center.dy, closeTo(capsule.center.dy, 0.5));
@@ -328,4 +337,44 @@ void main() {
       await expectLater(find.byType(ChatScreen), matchesGoldenFile('goldens/subagent_chat_$mode.png'));
     });
   }
+
+  group('large lineage', () {
+    testWidgets('builds only the rows on screen', (tester) async {
+      final sessions = sampleAgentSessions();
+      final parent = sessions[parentId]!;
+      final entries = [...?parent.projections.subagentCatalog];
+      for (var i = 0; i < 200; i++) {
+        entries.add(SubagentCatalogEntry(
+          id: 'bulk-$i',
+          mode: SubagentMode.continuable,
+          label: '批量任务 $i',
+          name: 'bulk-$i',
+          createdAt: agentsNow,
+        ));
+        sessions['bulk-$i'] = SessionSummary(
+          sessionId: 'bulk-$i',
+          updatedAt: agentsNow,
+          running: false,
+          blank: false,
+          agentAvailable: false,
+          parentSessionId: parentId,
+          origin: 'subagent',
+          projections: SessionProjections(10, {
+            'subagent': {'mode': 'continuable', 'label': '批量任务 $i', 'seq': 0},
+            'subagentTiming': {'settledMs': 5000, 'lastTurnCompleted': true},
+          }),
+        );
+      }
+      sessions[parentId] = parent.copyWith(projections: parent.projections.withValue('subagentCatalog', entries, 11));
+      usePhoneView(tester);
+      await tester.pumpWidget(
+        testApp(const ChatScreen(), overrides: _overrides(_harness(parentId), sessions: sessions)),
+      );
+      await pumpFrames(tester, 6);
+      await tester.tap(find.byType(HeaderAgentsKey));
+      await pumpFrames(tester, 8);
+      expect(find.byType(SubagentRow).evaluate().length, lessThan(60));
+      expect(find.text('批量任务 0'), findsOneWidget);
+    });
+  });
 }

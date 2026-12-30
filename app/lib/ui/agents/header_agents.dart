@@ -18,6 +18,7 @@ import '../common/fluid_bits.dart';
 import '../common/status_dot.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'agent_widgets.dart' show teamStatusTone;
 import 'lineage_sheet.dart';
 import 'team_page.dart';
 
@@ -162,8 +163,10 @@ class HeaderBackPill extends StatelessWidget {
 
 /// The agents capsule: the team (members) when the Agent Teams bundle is on,
 /// else the subagents (「N 个子代理」; on a phone the compact form DSH Web
-/// also uses in a narrow header: glyph + count). A breathing dot on the glyph
-/// while any of them runs.
+/// also uses in a narrow header: glyph + count). A dot on the glyph always
+/// shows the aggregate, the same three colours as the roster: yellow while the
+/// team works, green when every member completed, red when a member was forced
+/// to stop or ended abnormally.
 class HeaderAgentsKey extends StatelessWidget {
   const HeaderAgentsKey({super.key, required this.sessionId, required this.agents});
 
@@ -171,7 +174,7 @@ class HeaderAgentsKey extends StatelessWidget {
   final HeaderAgents agents;
 
   static const height = 44.0;
-  static const padding = 14.0;
+  static const padding = 10.0;
   static const glyph = 18.0;
 
   @override
@@ -180,18 +183,24 @@ class HeaderAgentsKey extends StatelessWidget {
     final theme = Theme.of(context);
     final team = agents.hasTeam ? agents.team : null;
     final count = agents.children;
-    final running = agents.running > 0;
-    final label = team != null
+    final status = agents.status;
+    final tone = teamStatusTone(status);
+    final base = team != null
         ? (count > 0 ? l10n.botsTeamMemberCount(count) : l10n.botsAgentTeam)
-        : running
-        ? l10n.botsSubagentRunningCount(count, agents.running)
         : l10n.botsSubagentCount(count);
+    // Two numbers at a glance: running / total; the label spells them out.
+    final counts = '${agents.running}/$count';
+    final label = [
+      base,
+      if (status != null) status.label,
+      l10n.botsTeamRunningOfTotal(agents.running, count),
+    ].join(' · ');
     final icon = Icon(
       team != null ? AppIcons.team : AppIcons.subagents,
       size: glyph,
       color: theme.colorScheme.onSurface,
     );
-    // While any of them runs, a breathing dot sits on the glyph's corner.
+    // The dot always sits on the glyph's corner; only a working team breathes.
     final mark = SizedBox.square(
       dimension: glyph,
       child: Stack(
@@ -201,16 +210,9 @@ class HeaderAgentsKey extends StatelessWidget {
           Positioned(
             top: -2,
             right: -3,
-            child: AnimatedOpacity(
-              opacity: running ? 1 : 0,
-              duration: AppMotion.of(context, AppMotion.quick),
-              // Hidden is not enough: the dot's pulse would keep asking for
-              // frames while nothing runs (#1094).
-              child: TickerMode(
-                enabled: running,
-                child: const StatusDot(tone: StatusTone.busy, size: 7),
-              ),
-            ),
+            // Only StatusTone.busy pulses; the aggregate uses warn/ok/error, so
+            // the dot stays still and asks for no frames while nothing runs (#1094).
+            child: StatusDot(key: const ValueKey('agents-status-dot'), tone: tone, size: 7),
           ),
         ],
       ),
@@ -255,14 +257,10 @@ class HeaderAgentsKey extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         mark,
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         Text(
-                          // Phones have room for the count only (next to
-                          // the title and the model chip); tablets say it.
-                          MediaQuery.sizeOf(context).width >= 600 && team == null
-                              ? l10n.botsSubagentCount(count)
-                              : '$count',
-                          style: AppType.tabular(theme.textTheme.labelMedium!.copyWith(fontSize: 13, height: 1.2)),
+                          counts,
+                          style: AppType.tabular(theme.textTheme.labelMedium!.copyWith(fontSize: 12, height: 1.2)),
                         ),
                       ],
                     ),

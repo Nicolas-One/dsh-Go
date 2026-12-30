@@ -66,6 +66,8 @@
   "stateEngineDisconnected": "引擎未连接",
   "stateAgentError": "出错",
   "stateNotRunning": "未运行",
+  "stateInterrupted": "已中断",
+  "stateAbnormal": "异常",
   "stateAgentOneShot": "一次性",
   "stateAgentContinuable": "可继续",
   "stateAgentExternal": "外部任务",

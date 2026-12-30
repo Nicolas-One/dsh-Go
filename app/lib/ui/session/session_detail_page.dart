@@ -18,6 +18,7 @@ import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart';
 import '../../state/features_state.dart';
 import '../../state/session_detail_state.dart';
+import '../../state/models_state.dart';
 import '../../state/usage_state.dart';
 import '../agents/agent_widgets.dart';
 import '../chat/chat_header.dart';
@@ -31,7 +32,7 @@ import '../chat/usage_sheet.dart';
 import '../chat/widgets/activity_strip.dart' show TodoProgress;
 import '../chat/widgets/change_card.dart' show DiffCounts;
 import '../chat/widgets/live_clock.dart';
-import '../common/app_sheet.dart' show SheetIconButton, kSheetGutter;
+import '../common/app_sheet.dart' show SheetIconButton, groupTitleStyle, kSheetGutter;
 import '../common/empty_view.dart';
 import '../common/expand_reveal.dart';
 import '../common/feature_tile.dart';
@@ -1660,68 +1661,102 @@ class SubagentsTab extends ConsumerWidget {
       return null;
     }
 
-    return ListView(
-      padding: _listPadding(context),
-      children: [
-        if (nodes.isNotEmpty) ...[
-          SubagentTreeCard(title: lineageTitle(nodes), nodes: nodes, onOpen: (node) => _open(context, ref, node)),
-          if (calls.isNotEmpty) const SizedBox(height: 24),
-        ],
-        if (calls.isNotEmpty)
-          ListPageCard(
-            title: nodes.isEmpty ? null : l10n.hubSessionDelegations,
-            children: [
-              for (final (i, call) in calls.indexed)
-                FadeSlideIn(
-                  index: i,
-                  child: Builder(
-                    builder: (context) {
-                      final view = viewOfSpan(
-                        TraceSpan(
-                          kind: TraceKind.tool,
-                          step: 0,
-                          seq: call.seq ?? 0,
-                          start: DateTime(0),
-                          callId: call.callId,
-                          toolName: call.name,
-                          arguments: call.arguments,
+    final catalog = ref.watch(modelCatalogProvider).value;
+    final treeRows = flattenLineage(nodes);
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: _listPadding(context),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              if (nodes.isNotEmpty) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                    child: Semantics(header: true, child: Text(lineageTitle(nodes), style: groupTitleStyle(context))),
+                  ),
+                ),
+                // Lazy: a large lineage builds only the rows on screen.
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverList.builder(
+                    itemCount: treeRows.length,
+                    itemBuilder: (context, index) {
+                      final row = treeRows[index];
+                      return FadeSlideIn(
+                        index: 0,
+                        child: SubagentRow(
+                          node: row.node,
+                          depth: row.depth,
+                          modelLabel: subagentModelLabel(row.node, catalog),
+                          onOpen: (node) => _open(context, ref, node),
                         ),
-                        call,
-                      );
-                      final span = spanOf(call.callId);
-                      final turn = turnOf(call.callId);
-                      final status = switch (call.status) {
-                        _ when view.phoneResult != null => view.phoneResult!.word,
-                        ToolStatus.succeeded => l10n.commonCompleted,
-                        ToolStatus.failed => l10n.commonFailed,
-                        ToolStatus.cancelled => l10n.commonCancelled,
-                        ToolStatus.denied => l10n.commonDeclined,
-                        _ => l10n.commonInProgress,
-                      };
-                      return ListPageRow(
-                        leading: ToolGlyph(name: call.name, size: 24),
-                        title: view.summary.isEmpty ? view.verb : view.summary,
-                        subtitle: [
-                          view.verb,
-                          status,
-                          if (span?.duration case final d?) formatSpan(d),
-                          if (turn != null) l10n.hubSessionTurn(turn),
-                        ].join(' · '),
-                        subtitleColor: call.status == ToolStatus.failed && (view.phoneResult?.isFault ?? true)
-                            ? dsh.danger
-                            : null,
-                        chevron: span != null && turn != null,
-                        onTap: span == null || turn == null
-                            ? null
-                            : () =>
-                                  Navigator.of(context)
-                                      .push(StepDetailPage.route(sessionId: sessionId, turn: turn, span: span)),
                       );
                     },
                   ),
                 ),
+                if (calls.isNotEmpty) const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              ],
+              if (calls.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: ListPageCard(
+                    title: nodes.isEmpty ? null : l10n.hubSessionDelegations,
+                      children: [
+                        for (final (i, call) in calls.indexed)
+                          FadeSlideIn(
+                            index: i,
+                            child: Builder(
+                              builder: (context) {
+                                final view = viewOfSpan(
+                                  TraceSpan(
+                                    kind: TraceKind.tool,
+                                    step: 0,
+                                    seq: call.seq ?? 0,
+                                    start: DateTime(0),
+                                    callId: call.callId,
+                                    toolName: call.name,
+                                    arguments: call.arguments,
+                                  ),
+                                  call,
+                                );
+                                final span = spanOf(call.callId);
+                                final turn = turnOf(call.callId);
+                                final status = switch (call.status) {
+                                  _ when view.phoneResult != null => view.phoneResult!.word,
+                                  ToolStatus.succeeded => l10n.commonCompleted,
+                                  ToolStatus.failed => l10n.commonFailed,
+                                  ToolStatus.cancelled => l10n.commonCancelled,
+                                  ToolStatus.denied => l10n.commonDeclined,
+                                  _ => l10n.commonInProgress,
+                                };
+                                return ListPageRow(
+                                  leading: ToolGlyph(name: call.name, size: 24),
+                                  title: view.summary.isEmpty ? view.verb : view.summary,
+                                  subtitle: [
+                                    view.verb,
+                                    status,
+                                    if (span?.duration case final d?) formatSpan(d),
+                                    if (turn != null) l10n.hubSessionTurn(turn),
+                                  ].join(' · '),
+                                  subtitleColor: call.status == ToolStatus.failed && (view.phoneResult?.isFault ?? true)
+                                      ? dsh.danger
+                                      : null,
+                                  chevron: span != null && turn != null,
+                                  onTap: span == null || turn == null
+                                      ? null
+                                      : () =>
+                                            Navigator.of(context)
+                                                .push(StepDetailPage.route(sessionId: sessionId, turn: turn, span: span)),
+                                );
+                              },
+                            ),
+                          ),
+                      ],
+                  ),
+                ),
             ],
           ),
+        ),
       ],
     );
   }

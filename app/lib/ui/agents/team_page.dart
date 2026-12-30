@@ -263,14 +263,20 @@ class _TeamView extends ConsumerWidget {
     final members = teamMembers(team, sessions);
     final leadTitle = sessions[leadId]?.title?.trim();
     final running = members.where((m) => m.running).length;
+    // The roster page may show the Lead's own activity; the headline badge in
+    // the chat header deliberately does not (it counts members only).
+    final status = teamStatusOf(
+      [for (final m in members) if (!m.member.lead) m.state],
+      leadRunning: sessions[leadId]?.running ?? false,
+    );
+    final statusText = switch (status) {
+      AgentTeamStatus.completed => l10n.commonCompleted,
+      AgentTeamStatus.interrupted => l10n.botsMembersInterrupted,
+      AgentTeamStatus.working => running > 0 ? l10n.botsMembersWorking(running) : l10n.commonInProgress,
+      null => l10n.botsTeamStandby,
+    };
     final done = team.tasks.where((t) => t.status == 'completed').length;
     final colors = DshColors.of(context);
-
-    final content = switch (tab) {
-      _TeamTab.members => _MembersTab(members: members, currentId: currentId, onOpen: onOpen),
-      _TeamTab.tasks => _TasksTab(tasks: team.tasks),
-      _TeamTab.messages => _MessagesTab(leadId: leadId, members: members),
-    };
 
     return AppPage(
       title: l10n.botsAgentTeam,
@@ -284,13 +290,13 @@ class _TeamView extends ConsumerWidget {
           ),
       ],
       hero: PageHero(
-        leading: _AvatarStack(names: [for (final m in members) m.member.name]),
+        leading: _AvatarStack(names: [for (final m in members.take(4)) m.member.name], total: members.length),
         title: leadTitle == null || leadTitle.isEmpty ? l10n.botsAgentTeam : leadTitle,
         subtitle: Row(
           children: [
-            StatusDot(tone: running > 0 ? StatusTone.busy : StatusTone.idle, size: 6),
+            StatusDot(tone: teamStatusTone(status), size: 6),
             const SizedBox(width: 6),
-            Flexible(child: Text(running > 0 ? l10n.botsMembersWorking(running) : l10n.botsTeamStandby)),
+            Flexible(child: Text(statusText)),
           ],
         ),
         stats: [
@@ -330,16 +336,17 @@ class _TeamView extends ConsumerWidget {
                 onChanged: onTab,
               ),
             ),
-            AnimatedSwitcher(
-              duration: AppMotion.of(context, AppMotion.quick),
-              switchInCurve: AppMotion.enter,
-              switchOutCurve: AppMotion.exit,
-              layoutBuilder: (current, previous) =>
-                  Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
-              child: KeyedSubtree(key: ValueKey(tab), child: content),
-            ),
           ],
         ),
+        if (tab == _TeamTab.members)
+          _MembersTab(members: members, currentId: currentId, onOpen: onOpen, teamStatus: status)
+        else
+          SliverToBoxAdapter(
+            child: KeyedSubtree(
+              key: ValueKey(tab),
+              child: tab == _TeamTab.tasks ? _TasksTab(tasks: team.tasks) : _MessagesTab(leadId: leadId, members: members),
+            ),
+          ),
       ],
     );
   }
@@ -347,17 +354,21 @@ class _TeamView extends ConsumerWidget {
 
 /// Up to four overlapping avatars (the hero's graphic).
 class _AvatarStack extends StatelessWidget {
-  const _AvatarStack({required this.names});
+  const _AvatarStack({required this.names, required this.total});
 
+  /// Candidate names; only the first few are drawn (large teams pass a prefix).
   final List<String> names;
+
+  /// Members in all; the remainder beyond the drawn avatars is a +N disc.
+  final int total;
 
   static const size = 40.0;
   static const step = 26.0;
 
   @override
   Widget build(BuildContext context) {
-    final shown = names.take(names.length > 4 ? 3 : 4).toList();
-    final rest = names.length - shown.length;
+    final shown = (total > 4 ? names.take(3) : names.take(4)).toList();
+    final rest = total - shown.length;
     final ring = DshSurfaces.of(context).backdropTop;
     final count = shown.length + (rest > 0 ? 1 : 0);
     if (count == 0) {
@@ -387,62 +398,199 @@ class _AvatarStack extends StatelessWidget {
 // -----------------------------------------------------------------------------
 // 成员
 
-class _MembersTab extends ConsumerWidget {
-  const _MembersTab({required this.members, required this.currentId, required this.onOpen});
+enum _MemberFilter { all, running, abnormal, completed }
+
+class _MembersTab extends ConsumerStatefulWidget {
+  const _MembersTab({
+    required this.members,
+    required this.currentId,
+    required this.onOpen,
+    required this.teamStatus,
+  });
 
   final List<TeamMemberView> members;
   final String currentId;
   final ValueChanged<TeamMember> onOpen;
+  final AgentTeamStatus? teamStatus;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_MembersTab> createState() => _MembersTabState();
+}
+
+class _MembersTabState extends ConsumerState<_MembersTab> {
+  _MemberFilter _filter = _MemberFilter.all;
+  final _search = TextEditingController();
+  final _query = ValueNotifier<String>('');
+
+  @override
+  void dispose() {
+    _query.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// The Lead row follows the team; every other member follows its own run.
+  AgentRunState _rowState(TeamMemberView view) {
+    if (!view.member.lead) return view.state;
+    return switch (widget.teamStatus) {
+      AgentTeamStatus.completed => AgentRunState.completed,
+      AgentTeamStatus.interrupted => AgentRunState.interrupted,
+      AgentTeamStatus.working => AgentRunState.running,
+      null => view.state,
+    };
+  }
+
+  bool _shown(TeamMemberView view, String title, String? model, String query) {
+    final state = _rowState(view);
+    final matches = switch (_filter) {
+      _MemberFilter.all => true,
+      _MemberFilter.running => state == AgentRunState.running,
+      _MemberFilter.abnormal => state == AgentRunState.interrupted || state == AgentRunState.failed,
+      _MemberFilter.completed => state == AgentRunState.completed,
+    };
+    if (!matches) return false;
+    if (query.isEmpty) return true;
+    return [title, view.member.name, model ?? '', view.member.error ?? ''].join(' ').toLowerCase().contains(query);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final catalog = ref.watch(modelCatalogProvider).value;
     final sessions = ref.watch(hostSessionsProvider);
     final colors = DshColors.of(context);
     final theme = Theme.of(context);
-    final lone = members.where((m) => !m.member.lead).isEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListPageCard(
-          children: [
-            for (final (i, view) in members.indexed)
-              FadeSlideIn(
-                index: i,
-                child: Builder(
-                  builder: (context) {
-                    final m = view.member;
-                    final current = m.id == currentId;
-                    final duty = m.lead ? l10n.botsOwner : sessions[m.id]?.projections.subagentIdentity?.label;
-                    final model = view.model == null ? null : modelShortName(view.model, catalog);
-                    final failed = m.error != null;
-                    return AgentRow(
-                      name: m.name,
-                      title: m.name,
-                      badge: current ? const _CurrentTag() : null,
-                      subtitle: Text(
-                        failed ? m.error! : [if (duty != m.name) ?duty, ?model].join(' · '),
-                        style: failed ? TextStyle(color: colors.danger) : null,
-                      ),
-                      tone: agentTone(view.state),
-                      stateLabel: view.stateLabel,
-                      onTap: current || m.phase != 'active' ? null : () => onOpen(m),
-                    );
-                  },
-                ),
-              ),
-          ],
+    final lone = widget.members.where((m) => !m.member.lead).isEmpty;
+    final leadId = widget.members.where((m) => m.member.lead).firstOrNull?.member.id;
+    final catalogLabels = {
+      for (final e in leadId == null
+          ? const <SubagentCatalogEntry>[]
+          : sessions[leadId]?.projections.subagentCatalog ?? const <SubagentCatalogEntry>[])
+        e.id: e.label?.trim(),
+    };
+    // The task title: the member's own descriptor, else the Lead's catalog
+    // label, else its name. Both come from the session list already held, so
+    // hundreds of members cost no extra requests.
+    String titleOf(TeamMember m) {
+      if (m.lead) {
+        final title = sessions[m.id]?.title?.trim();
+        return title == null || title.isEmpty ? l10n.botsOwner : title;
+      }
+      final label = sessions[m.id]?.projections.subagentIdentity?.label?.trim();
+      if (label != null && label.isNotEmpty) return label;
+      final fromCatalog = catalogLabels[m.id];
+      if (fromCatalog != null && fromCatalog.isNotEmpty) return fromCatalog;
+      return m.name;
+    }
+    String? modelOf(TeamMemberView view) => view.model == null ? null : modelShortName(view.model, catalog);
+
+    Widget row(TeamMemberView view) {
+      final m = view.member;
+      final current = m.id == widget.currentId;
+      final title = titleOf(m);
+      final name = m.name;
+      final model = modelOf(view);
+      final failed = m.error != null;
+      // Three states: running (yellow), completed (green), abnormal (red).
+      // The Lead's row follows the whole team.
+      final (tone, stateLabel) = switch ((m.lead, view.running, widget.teamStatus)) {
+        (true, true, _) => (StatusTone.warn, l10n.commonRunning),
+        (true, _, AgentTeamStatus.completed) => (StatusTone.ok, l10n.commonCompleted),
+        (true, _, AgentTeamStatus.interrupted) => (StatusTone.error, l10n.stateAbnormal),
+        (true, _, AgentTeamStatus.working) => (StatusTone.warn, l10n.commonInProgress),
+        _ => (agentTone(view.state), view.stateLabel),
+      };
+      final subtitle = failed
+          ? m.error!
+          : [
+              if (m.lead) l10n.botsOwner,
+              if (name.isNotEmpty && name != title && name != l10n.botsOwner) name,
+              ?model,
+            ].join(' · ');
+      return FadeSlideIn(
+        index: 0,
+        child: AgentRow(
+          name: name,
+          title: title,
+          badge: current ? const _CurrentTag() : null,
+          subtitle: Text(subtitle, style: failed ? TextStyle(color: colors.danger) : null),
+          tone: tone,
+          stateLabel: stateLabel,
+          onTap: current || m.phase != 'active' ? null : () => widget.onOpen(m),
         ),
-        if (lone)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: Text(
-              l10n.botsTeamCreateHint,
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+      );
+    }
+
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: SegmentedPill<_MemberFilter>(
+              key: const ValueKey('team-member-filter'),
+              segments: [
+                PillSegment(_MemberFilter.all, l10n.botsMemberFilterAll),
+                PillSegment(_MemberFilter.running, l10n.commonRunning),
+                PillSegment(_MemberFilter.abnormal, l10n.stateAbnormal),
+                PillSegment(_MemberFilter.completed, l10n.commonCompleted),
+              ],
+              selected: _filter,
+              onChanged: (filter) => setState(() => _filter = filter),
             ),
           ),
-        SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: TextField(
+              key: const ValueKey('team-member-search'),
+              controller: _search,
+              // Search only rebuilds the list below; the field and filter bar stay put.
+              onChanged: (value) => _query.value = value.trim().toLowerCase(),
+              decoration: InputDecoration(
+                hintText: l10n.botsMemberSearchHint,
+                prefixIcon: Icon(AppIcons.search, size: 20, color: colors.textTertiary),
+                isDense: true,
+              ),
+            ),
+          ),
+        ),
+        ValueListenableBuilder<String>(
+          valueListenable: _query,
+          builder: (context, query, _) {
+            final shown = [
+              for (final view in widget.members)
+                if (_shown(view, titleOf(view.member), modelOf(view), query)) view,
+            ];
+            if (shown.isEmpty) {
+              return SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+                  child: Text(
+                    l10n.botsNoResults,
+                    style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                  ),
+                ),
+              );
+            }
+            // Lazy: a team of hundreds builds only the rows on screen.
+            return SliverList.builder(
+              itemCount: shown.length,
+              itemBuilder: (context, i) => row(shown[i]),
+            );
+          },
+        ),
+        if (lone)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              child: Text(
+                l10n.botsTeamCreateHint,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+              ),
+            ),
+          ),
+        SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 24)),
       ],
     );
   }

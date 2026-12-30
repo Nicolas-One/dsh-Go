@@ -17,6 +17,7 @@
   "botsSubagentCount": "{count, plural, =1{1 subagent} other{{count} subagents}}",
   "botsRunningCount": "{count, plural, =1{1 running} other{{count} running}}",
   "botsFailedCount": "{count, plural, =1{1 failed} other{{count} failed}}",
+  "botsInterruptedCount": "{count, plural, =1{1 interrupted} other{{count} interrupted}}",
   "botsNestedCount": "{count, plural, =1{Includes 1 child agent} other{Includes {count} child agents}}",
   "botsBackToParent": "Back to “{title}”",
   "botsTeamMemberCount": "{count, plural, =1{Agent team, 1 member} other{Agent team, {count} members}}",
@@ -33,6 +34,8 @@
   "botsTeamEnable": "Turn on team",
   "botsMembersWorking": "{count, plural, =1{1 member working} other{{count} members working}}",
   "botsTeamStandby": "All on standby",
+  "botsTeamAllDone": "All done",
+  "botsMembersInterrupted": "A member was forced to stop or interrupted",
   "botsMembers": "Members",
   "botsTasks": "Tasks",
   "botsTeamRecordUnreadable": "Couldn’t read a team record",
@@ -463,5 +466,8 @@
   "botsTeamModeTurnOff": "Turn off team mode",
   "botsTeamModeOffDone": "Team mode is off. Teammates and tasks are kept",
   "botsTeamModeFailed": "That didn’t switch. Try again",
-  "botsTeamModeUnsupported": "This connection can't switch team mode yet"
+  "botsTeamModeUnsupported": "This connection can't switch team mode yet",
+  "botsMemberFilterAll": "All",
+  "botsMemberSearchHint": "Search members",
+  "botsTeamRunningOfTotal": "{running} running / {total} total"
 }

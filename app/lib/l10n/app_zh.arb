@@ -2633,6 +2633,14 @@
       }
     }
   },
+  "botsInterruptedCount": "{count} 个已中断",
+  "@botsInterruptedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "botsNestedCount": "含 {count} 个下级",
   "@botsNestedCount": {
     "placeholders": {
@@ -2687,6 +2695,8 @@
     }
   },
   "botsTeamStandby": "都在待命",
+  "botsTeamAllDone": "全部完成",
+  "botsMembersInterrupted": "有成员被强制结束或中断",
   "botsMembers": "成员",
   "botsTasks": "任务",
   "botsTeamRecordUnreadable": "团队记录有一条读不出来",
@@ -3657,6 +3667,19 @@
   "botsTeamModeOffDone": "已关闭团队模式，队友和任务都还在",
   "botsTeamModeFailed": "没切换成，请重试",
   "botsTeamModeUnsupported": "这条连接还切换不了团队模式",
+  "botsMemberFilterAll": "全部",
+  "botsMemberSearchHint": "搜索成员",
+  "botsTeamRunningOfTotal": "{running} 运行中 / 共 {total}",
+  "@botsTeamRunningOfTotal": {
+    "placeholders": {
+      "running": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "brandXiaomi": "小米 / Redmi",
   "brandHuawei": "华为",
   "brandHonor": "荣耀",
@@ -18427,6 +18450,8 @@
   "stateEngineDisconnected": "引擎未连接",
   "stateAgentError": "出错",
   "stateNotRunning": "未运行",
+  "stateInterrupted": "已中断",
+  "stateAbnormal": "异常",
   "stateAgentOneShot": "一次性",
   "stateAgentContinuable": "可继续",
   "stateAgentExternal": "外部任务",

@@ -17,6 +17,7 @@
   "botsSubagentCount": "{count, plural, one{{count} субагент} few{{count} субагента} many{{count} субагентов} other{{count} субагента}}",
   "botsRunningCount": "{count, plural, one{{count} запущен} few{{count} запущены} many{{count} запущено} other{{count} запущено}}",
   "botsFailedCount": "{count, plural, one{{count} с ошибкой} few{{count} с ошибкой} many{{count} с ошибкой} other{{count} с ошибкой}}",
+  "botsInterruptedCount": "{count} прервано",
   "botsNestedCount": "{count, plural, one{Включая {count} дочернего агента} few{Включая {count} дочерних агента} many{Включая {count} дочерних агентов} other{Включая {count} дочернего агента}}",
   "botsBackToParent": "Назад к «{title}»",
   "botsTeamMemberCount": "{count, plural, one{Команда агентов, {count} участник} few{Команда агентов, {count} участника} many{Команда агентов, {count} участников} other{Команда агентов, {count} участника}}",
@@ -33,6 +34,8 @@
   "botsTeamEnable": "Включить команду",
   "botsMembersWorking": "{count, plural, one{{count} участник работает} few{{count} участника работают} many{{count} участников работают} other{{count} участника работает}}",
   "botsTeamStandby": "Все в ожидании",
+  "botsTeamAllDone": "Все выполнено",
+  "botsMembersInterrupted": "Есть принудительно остановленные или прерванные участники",
   "botsMembers": "Участники",
   "botsTasks": "Задачи",
   "botsTeamRecordUnreadable": "Не удалось прочитать одну из записей команды",
@@ -442,5 +445,8 @@
   "botsTeamModeTurnOff": "Выключить режим команды",
   "botsTeamModeOffDone": "Режим команды выключен; напарники и задачи сохранены",
   "botsTeamModeFailed": "Не удалось переключить. Попробуйте снова",
-  "botsTeamModeUnsupported": "Это подключение ещё не поддерживает переключение режима команды"
+  "botsTeamModeUnsupported": "Это подключение ещё не поддерживает переключение режима команды",
+  "botsMemberFilterAll": "Все",
+  "botsMemberSearchHint": "Поиск участников",
+  "botsTeamRunningOfTotal": "Выполняется {running} / всего {total}"
 }

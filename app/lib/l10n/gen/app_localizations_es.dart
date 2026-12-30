@@ -4608,6 +4608,17 @@ class L10nEs extends L10n {
   }
 
   @override
+  String botsInterruptedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count interrumpidos',
+      one: '1 interrumpido',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String botsNestedCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -4689,6 +4700,12 @@ class L10nEs extends L10n {
 
   @override
   String get botsTeamStandby => 'Todos en espera';
+
+  @override
+  String get botsTeamAllDone => 'Todo completado';
+
+  @override
+  String get botsMembersInterrupted => 'Hay un miembro interrumpido o forzado a detenerse';
 
   @override
   String get botsMembers => 'Miembros';
@@ -6122,6 +6139,17 @@ class L10nEs extends L10n {
 
   @override
   String get botsTeamModeUnsupported => 'Esta conexión aún no admite cambiar el modo equipo';
+
+  @override
+  String get botsMemberFilterAll => 'Todo';
+
+  @override
+  String get botsMemberSearchHint => 'Buscar miembros';
+
+  @override
+  String botsTeamRunningOfTotal(int running, int total) {
+    return '$running en ejecución / $total en total';
+  }
 
   @override
   String get brandXiaomi => 'Xiaomi / Redmi';
@@ -32070,6 +32098,12 @@ class L10nEs extends L10n {
 
   @override
   String get stateNotRunning => 'Detenido';
+
+  @override
+  String get stateInterrupted => 'Interrumpido';
+
+  @override
+  String get stateAbnormal => 'Anómalo';
 
   @override
   String get stateAgentOneShot => 'Una sola vez';

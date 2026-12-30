@@ -838,6 +838,7 @@ class _Subagents extends ConsumerWidget {
     final l10n = context.l10n;
     final nodes = ref.watch(subagentLineageProvider(sessionId));
     if (nodes.isEmpty) return const SizedBox.shrink();
+    final catalog = ref.watch(modelCatalogProvider).value;
     void more() => _openTab(context, sessionId, SessionTab.subagents);
     return PanelCard(
       title: l10n.hubTabSubagents,
@@ -847,6 +848,7 @@ class _Subagents extends ConsumerWidget {
         for (final node in nodes.take(panelCardRows))
           SubagentRow(
             node: node,
+            modelLabel: subagentModelLabel(node, catalog),
             onOpen: (node) {
               selectSubagent(ref, node.address);
               ConversationPanelClose.of(context);

@@ -17,6 +17,7 @@
   "botsSubagentCount": "サブエージェント {count}体",
   "botsRunningCount": "{count}体実行中",
   "botsFailedCount": "{count}件エラー",
+  "botsInterruptedCount": "{count}件中断",
   "botsNestedCount": "配下 {count}体を含む",
   "botsBackToParent": "「{title}」に戻る",
   "botsTeamMemberCount": "エージェントチーム、メンバー {count}名",
@@ -33,6 +34,8 @@
   "botsTeamEnable": "チームを有効化",
   "botsMembersWorking": "{count}名のメンバーが作業中",
   "botsTeamStandby": "全員待機中",
+  "botsTeamAllDone": "すべて完了",
+  "botsMembersInterrupted": "強制終了または中断されたメンバーがいます",
   "botsMembers": "メンバー",
   "botsTasks": "タスク",
   "botsTeamRecordUnreadable": "チーム記録の1件を読み込めませんでした",
@@ -442,5 +445,8 @@
   "botsTeamModeTurnOff": "チームモードをオフにする",
   "botsTeamModeOffDone": "チームモードをオフにしました（仲間とタスクは保持されます）",
   "botsTeamModeFailed": "切り替えできませんでした。もう一度お試しください",
-  "botsTeamModeUnsupported": "この接続ではまだチームモードを切り替えられません"
+  "botsTeamModeUnsupported": "この接続ではまだチームモードを切り替えられません",
+  "botsMemberFilterAll": "すべて",
+  "botsMemberSearchHint": "メンバーを検索",
+  "botsTeamRunningOfTotal": "{running} 実行中 / 全 {total}"
 }

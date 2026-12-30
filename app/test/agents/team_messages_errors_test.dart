@@ -129,7 +129,7 @@ void main() {
     final tabs = find.byWidgetPredicate((widget) => widget is SegmentedPill);
     await tester.tap(find.descendant(of: tabs, matching: find.text(appL10n.botsMembers)));
     await pumpFrames(tester, 8);
-    expect(find.text('lead'), findsOneWidget);
+    expect(find.textContaining('lead'), findsOneWidget);
     expect(find.text('审查改动'), findsOneWidget);
     expect(find.text('补连点的测试'), findsOneWidget);
     expect(find.text('查 CI 日志'), findsNothing);

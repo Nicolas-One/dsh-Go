@@ -3,9 +3,13 @@
 // details' 子代理 tab and the header's lineage sheet.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dsh_client/dsh_client.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/agents_state.dart';
+import '../../state/models_state.dart';
+import '../chat/model_sheet.dart' show modelShortName;
 import '../chat/run_info.dart' show formatSpan;
 import '../chat/widgets/live_clock.dart';
 import '../common/fade_in.dart';
@@ -16,10 +20,21 @@ import '../fx/bot_avatar/bot_avatar.dart' as fx;
 import '../theme/theme.dart';
 
 StatusTone agentTone(AgentRunState state) => switch (state) {
-  AgentRunState.running => StatusTone.busy,
+  AgentRunState.running => StatusTone.warn,
   AgentRunState.completed => StatusTone.ok,
   AgentRunState.failed => StatusTone.error,
+  AgentRunState.interrupted => StatusTone.error,
   AgentRunState.idle => StatusTone.idle,
+};
+
+/// The aggregate's tone matches the roster rows: working is yellow, completed
+/// is green, an abnormal (forced stop / failed) member turns it red; no
+/// status stays quiet grey.
+StatusTone teamStatusTone(AgentTeamStatus? status) => switch (status) {
+  AgentTeamStatus.working => StatusTone.warn,
+  AgentTeamStatus.completed => StatusTone.ok,
+  AgentTeamStatus.interrupted => StatusTone.error,
+  null => StatusTone.idle,
 };
 
 /// 智能体的头像:按名字固定一只 Libraries.dev 小机器人(形状、颜色跟主题色),
@@ -104,17 +119,45 @@ class _LetterAvatar extends StatelessWidget {
   }
 }
 
-/// 一行的副标题:模式 · 用时 · 下级。运行中的用时每秒走。
+/// The short model label of [node], or null when its session carries none.
+String? subagentModelLabel(SubagentNode node, ModelCatalog? catalog) =>
+    node.model == null ? null : modelShortName(node.model, catalog);
+
+/// One row of a flattened lineage: the node and its tree level.
+typedef SubagentTreeRow = ({SubagentNode node, int depth});
+
+/// Flattens [nodes] depth-first into rows for a lazy list (built once, so a
+/// large tree never builds every row widget up front).
+List<SubagentTreeRow> flattenLineage(List<SubagentNode> nodes) {
+  final rows = <SubagentTreeRow>[];
+  void add(SubagentNode node, int depth) {
+    rows.add((node: node, depth: depth));
+    for (final child in node.children) {
+      add(child, depth + 1);
+    }
+  }
+
+  for (final node in nodes) {
+    add(node, 0);
+  }
+  return rows;
+}
+
+/// 一行的副标题:名字 · 模型 · 模式 · 用时 · 下级。运行中的用时每秒走。
 class _NodeSubtitle extends StatelessWidget {
-  const _NodeSubtitle({required this.node});
+  const _NodeSubtitle({required this.node, this.name, this.modelLabel});
 
   final SubagentNode node;
+  final String? name;
+  final String? modelLabel;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary);
     String line(Duration? elapsed) => [
+      if (name != null && name != node.label) name!,
+      ?modelLabel,
       subagentModeLabel(node.mode),
       if (elapsed != null && elapsed > Duration.zero) formatSpan(elapsed),
       if (node.children.isNotEmpty) l10n.botsChildCount(node.children.length),
@@ -194,7 +237,7 @@ class AgentRow extends StatelessWidget {
               children: [
                 SizedBox(
                   width: ListPageRow.glyphSlot,
-                  child: Center(child: AgentAvatar(name, working: tone == StatusTone.busy)),
+                  child: Center(child: AgentAvatar(name, working: tone == StatusTone.warn)),
                 ),
                 const SizedBox(width: ListPageRow.gap),
                 Expanded(
@@ -239,7 +282,14 @@ class AgentRow extends StatelessWidget {
 
 /// 谱系里的一行:缩进表示层级。
 class SubagentRow extends StatelessWidget {
-  const SubagentRow({super.key, required this.node, this.depth = 0, this.current = false, this.onOpen});
+  const SubagentRow({
+    super.key,
+    required this.node,
+    this.depth = 0,
+    this.current = false,
+    this.onOpen,
+    this.modelLabel,
+  });
 
   final SubagentNode node;
   final int depth;
@@ -248,6 +298,9 @@ class SubagentRow extends StatelessWidget {
   final bool current;
   final ValueChanged<SubagentNode>? onOpen;
 
+  /// Resolved once by the list from the model catalog, so rows never watch it.
+  final String? modelLabel;
+
   static const indent = AgentRow.indent;
 
   @override
@@ -255,9 +308,11 @@ class SubagentRow extends StatelessWidget {
     final l10n = context.l10n;
     final tappable = node.openable && !current && onOpen != null;
     return AgentRow(
-      name: node.label,
+      name: node.name ?? node.label,
       title: node.label,
-      subtitle: current ? Text(l10n.botsCurrentChat) : _NodeSubtitle(node: node),
+      subtitle: current
+          ? Text(l10n.botsCurrentChat)
+          : _NodeSubtitle(node: node, name: node.name, modelLabel: modelLabel),
       tone: agentTone(node.state),
       stateLabel: node.state.label,
       depth: depth,
@@ -268,7 +323,7 @@ class SubagentRow extends StatelessWidget {
 
 /// 一棵谱系:直接下级在前,下级的下级缩进跟在各自下面(都展开;默认委派深度
 /// 只有一层,深树很少见)。
-class SubagentTreeCard extends StatelessWidget {
+class SubagentTreeCard extends ConsumerWidget {
   const SubagentTreeCard({
     super.key,
     required this.nodes,
@@ -285,13 +340,20 @@ class SubagentTreeCard extends StatelessWidget {
   final EdgeInsetsGeometry margin;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final catalog = ref.watch(modelCatalogProvider).value;
     final rows = <Widget>[];
     void add(SubagentNode node, int depth) {
       rows.add(
         FadeSlideIn(
           index: rows.length,
-          child: SubagentRow(node: node, depth: depth, current: node.id == currentId, onOpen: onOpen),
+          child: SubagentRow(
+            node: node,
+            depth: depth,
+            current: node.id == currentId,
+            onOpen: onOpen,
+            modelLabel: subagentModelLabel(node, catalog),
+          ),
         ),
       );
       for (final child in node.children) {
@@ -312,10 +374,12 @@ String lineageTitle(List<SubagentNode> nodes) => appL10n.botsSubagentCount(nodes
 String? lineageSubtitle(List<SubagentNode> nodes) {
   final all = nodes.expand((n) => n.flattened).toList();
   final running = all.where((n) => n.running).length;
+  final interrupted = all.where((n) => n.state == AgentRunState.interrupted).length;
   final failed = all.where((n) => n.state == AgentRunState.failed).length;
   final nested = all.length - nodes.length;
   final parts = [
     if (running > 0) appL10n.botsRunningCount(running),
+    if (interrupted > 0) appL10n.botsInterruptedCount(interrupted),
     if (failed > 0) appL10n.botsFailedCount(failed),
     if (nested > 0) appL10n.botsNestedCount(nested),
   ];
@@ -333,11 +397,7 @@ class LineageSummary extends StatelessWidget {
     final text = lineageSubtitle(nodes);
     if (text == null) return const SizedBox.shrink();
     final all = nodes.expand((n) => n.flattened);
-    final tone = all.any((n) => n.running)
-        ? StatusTone.busy
-        : all.any((n) => n.state == AgentRunState.failed)
-        ? StatusTone.error
-        : StatusTone.ok;
+    final tone = teamStatusTone(teamStatusOf(all.map((n) => n.state)));
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

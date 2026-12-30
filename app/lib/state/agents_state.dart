@@ -33,14 +33,51 @@ enum AgentRunState {
   running,
   completed,
   failed,
+  interrupted,
   idle;
 
   String get label => switch (this) {
     running => appL10n.commonRunning,
     completed => appL10n.commonCompleted,
     failed => appL10n.stateAgentError,
+    // A member row calls an abnormal end 异常; the forced-stop distinction is
+    // carried by the aggregate (grey capsule) and the team panel.
+    interrupted => appL10n.stateAbnormal,
     idle => appL10n.stateNotRunning,
   };
+}
+
+/// How a team (or a conversation's subagent lineage) stands as a whole.
+enum AgentTeamStatus {
+  /// Someone runs or has not finished yet; a running Lead counts too.
+  working,
+
+  /// Every member completed normally and the Lead is not running.
+  completed,
+
+  /// A member was forced to stop or ended abnormally (interrupted or failed).
+  interrupted;
+
+  String get label => switch (this) {
+    working => appL10n.commonInProgress,
+    completed => appL10n.botsTeamAllDone,
+    interrupted => appL10n.botsMembersInterrupted,
+  };
+}
+
+/// Folds [members] (the Lead excluded; its own run comes as [leadRunning]):
+/// an interrupted or failed member turns the team interrupted first, then any
+/// unfinished member (or a running Lead) means working; only every member
+/// completed with a quiet Lead counts as completed. Null when there is no
+/// member and the Lead is quiet: nothing to tell.
+AgentTeamStatus? teamStatusOf(Iterable<AgentRunState> members, {bool leadRunning = false}) {
+  final states = members.toList();
+  if (states.isEmpty) return leadRunning ? AgentTeamStatus.working : null;
+  if (states.any((s) => s == AgentRunState.interrupted || s == AgentRunState.failed)) {
+    return AgentTeamStatus.interrupted;
+  }
+  if (leadRunning || states.any((s) => s != AgentRunState.completed)) return AgentTeamStatus.working;
+  return AgentTeamStatus.completed;
 }
 
 String subagentModeLabel(SubagentMode mode) => switch (mode) {
@@ -58,7 +95,9 @@ class SubagentNode {
     required this.label,
     required this.mode,
     required this.state,
+    this.name,
     this.title,
+    this.model,
     this.timing,
     this.createdAt,
     this.children = const [],
@@ -72,8 +111,14 @@ class SubagentNode {
   final SubagentMode mode;
   final AgentRunState state;
 
+  /// The stable sibling name (`island-impl`), distinct from the task title.
+  final String? name;
+
   /// The child's own session title, when it differs from [label].
   final String? title;
+
+  /// The model the child's next request uses (already in its session hints).
+  final ModelSelection? model;
   final SubagentTiming? timing;
   final DateTime? createdAt;
   final List<SubagentNode> children;
@@ -98,7 +143,9 @@ AgentRunState _stateOf(SessionSummary? summary) {
   if (summary.running) return AgentRunState.running;
   return switch (summary.projections.subagentTiming?.lastTurnCompleted) {
     true => AgentRunState.completed,
-    false => AgentRunState.failed,
+    // A subagent Session has no phase/error of its own: an abnormal end here
+    // is an interrupted (forced stop) run, not a member-level failure.
+    false => AgentRunState.interrupted,
     null => AgentRunState.idle,
   };
 }
@@ -153,6 +200,7 @@ List<SubagentNode> _buildLineage(
     final identity = summary?.projections.subagentIdentity;
     final title = summary?.title?.trim();
     final label = entry.label ?? identity?.label ?? title;
+    final name = entry.name?.trim();
     final mode = entry.mode == SubagentMode.unknown && identity != null ? identity.mode : entry.mode;
     nodes.add(
       SubagentNode(
@@ -161,7 +209,9 @@ List<SubagentNode> _buildLineage(
         label: label == null || label.isEmpty ? appL10n.stateSubagent : label,
         mode: mode,
         state: mode == SubagentMode.external ? AgentRunState.idle : _stateOf(summary),
+        name: name == null || name.isEmpty ? null : name,
         title: title == null || title.isEmpty || title == label ? null : title,
+        model: summary?.projections.nextModel,
         timing: summary?.projections.subagentTiming,
         createdAt: entry.createdAt,
         children: _buildLineage(entry.id, sessions, childrenByParent, depth + 1, visited),
@@ -188,35 +238,53 @@ class SubagentParent {
   final String parentTitle;
 }
 
+/// The parent of a subagent conversation opened in this run. The session
+/// list can omit subagent rows (DSH 0.3), so the header's back key and title
+/// also fall back to the parent recorded when the child was opened.
+class SelectedSubagentParent extends Notifier<SubagentParent?> {
+  @override
+  SubagentParent? build() => null;
+
+  void remember(SubagentParent parent) => state = parent;
+}
+
+final selectedSubagentParentProvider = NotifierProvider<SelectedSubagentParent, SubagentParent?>(
+  SelectedSubagentParent.new,
+);
+
 /// Where [sessionId] sits when it is a subagent child; null for a root
 /// conversation (or one the session list doesn't know yet).
 final subagentParentProvider = Provider.autoDispose.family<SubagentParent?, String>((ref, sessionId) {
   final sessions = ref.watch(hostSessionsProvider);
+  final routed = ref.watch(selectedSubagentParentProvider);
   final self = sessions[sessionId];
   final parentId = self?.parentSessionId;
-  if (self == null || !self.isSubagent || parentId == null) return null;
-  final parent = sessions[parentId];
-  SubagentCatalogEntry? entry;
-  for (final e in parent?.projections.subagentCatalog ?? const []) {
-    if (e.id == sessionId) entry = e;
+  if (self != null && self.isSubagent && parentId != null) {
+    final parent = sessions[parentId];
+    SubagentCatalogEntry? entry;
+    for (final e in parent?.projections.subagentCatalog ?? const []) {
+      if (e.id == sessionId) entry = e;
+    }
+    final identity = self.projections.subagentIdentity;
+    final label = entry?.label ?? identity?.label ?? self.title?.trim();
+    final parentTitle = parent?.title?.trim();
+    return SubagentParent(
+      address: SubagentAddress(
+        parentSessionId: parentId,
+        childSessionId: sessionId,
+        mode: entry?.mode ?? identity?.mode ?? SubagentMode.unknown,
+      ),
+      label: label == null || label.isEmpty ? appL10n.stateSubagent : label,
+      parentTitle: parentTitle == null || parentTitle.isEmpty ? appL10n.stateParentChat : parentTitle,
+    );
   }
-  final identity = self.projections.subagentIdentity;
-  final label = entry?.label ?? identity?.label ?? self.title?.trim();
-  final parentTitle = parent?.title?.trim();
-  return SubagentParent(
-    address: SubagentAddress(
-      parentSessionId: parentId,
-      childSessionId: sessionId,
-      mode: entry?.mode ?? identity?.mode ?? SubagentMode.unknown,
-    ),
-    label: label == null || label.isEmpty ? appL10n.stateSubagent : label,
-    parentTitle: parentTitle == null || parentTitle.isEmpty ? appL10n.stateParentChat : parentTitle,
-  );
+  if (routed != null && routed.address.childSessionId == sessionId) return routed;
+  return null;
 });
 
 /// What the chat header shows for the current conversation.
 class HeaderAgents {
-  const HeaderAgents({this.parent, this.children = 0, this.running = 0, this.team, this.leadId});
+  const HeaderAgents({this.parent, this.children = 0, this.running = 0, this.team, this.leadId, this.status});
 
   /// Set in a subagent conversation: the breadcrumb back.
   final SubagentParent? parent;
@@ -228,6 +296,9 @@ class HeaderAgents {
   /// The Lead's team when the Agent Teams bundle is on.
   final TeamSnapshot? team;
   final String? leadId;
+
+  /// The aggregate of the team (or the lineage's children) behind the capsule.
+  final AgentTeamStatus? status;
 
   bool get isChild => parent != null;
   bool get hasTeam => team != null && leadId != null;
@@ -242,11 +313,12 @@ class HeaderAgents {
       other.children == children &&
       other.running == running &&
       other.leadId == leadId &&
+      other.status == status &&
       (other.team == null) == (team == null);
 
   @override
   int get hashCode =>
-      Object.hash(parent?.address, parent?.label, parent?.parentTitle, children, running, leadId, team == null);
+      Object.hash(parent?.address, parent?.label, parent?.parentTitle, children, running, leadId, team == null, status);
 }
 
 final headerAgentsProvider = Provider.autoDispose.family<HeaderAgents, String>((ref, sessionId) {
@@ -262,16 +334,27 @@ final headerAgentsProvider = Provider.autoDispose.family<HeaderAgents, String>((
     // Counting teammates needs neither a live team subscription nor the whole lineage.
     final team = _withRoster(ref, leadId, hint);
     final mates = team.teammates;
+    final status = teamStatusOf(
+      [for (final m in teamMembers(team, sessions)) if (!m.member.lead) m.state],
+    );
     return HeaderAgents(
       parent: parent,
       children: mates.length,
       running: mates.where((m) => sessions[m.id]?.running == true).length,
       team: team,
       leadId: leadId,
+      status: status,
     );
   }
   final children = ref.watch(subagentLineageProvider(sessionId));
-  return HeaderAgents(parent: parent, children: children.length, running: children.where((c) => c.running).length);
+  return HeaderAgents(
+    parent: parent,
+    children: children.length,
+    running: children.where((c) => c.running).length,
+    status: teamStatusOf(
+      children.expand((c) => c.flattened).map((c) => c.state),
+    ),
+  );
 });
 
 // -----------------------------------------------------------------------------
@@ -425,7 +508,13 @@ final teamPanelProvider = Provider.autoDispose.family<AsyncValue<TeamSnapshot?>,
 
 /// A roster row with its live activity.
 class TeamMemberView {
-  const TeamMemberView({required this.member, required this.running, this.model, this.mode = SubagentMode.continuable});
+  const TeamMemberView({
+    required this.member,
+    required this.running,
+    this.model,
+    this.mode = SubagentMode.continuable,
+    this.timing,
+  });
 
   final TeamMember member;
   final bool running;
@@ -434,18 +523,34 @@ class TeamMemberView {
   final ModelSelection? model;
   final SubagentMode mode;
 
-  /// `provisioning`/`failed` win over activity.
-  AgentRunState get state => switch (member.phase) {
-    'failed' => AgentRunState.failed,
-    _ when running || member.phase == 'provisioning' => AgentRunState.running,
-    _ => AgentRunState.idle,
-  };
+  /// The member's latest closed turn (from its session's `subagentTiming`).
+  final SubagentTiming? timing;
 
-  String get stateLabel => switch (member.phase) {
-    'provisioning' => appL10n.statePreparing,
-    'failed' => appL10n.commonFailed,
-    _ => running ? appL10n.commonRunning : appL10n.stateNotRunning,
-  };
+  /// A member-level failure: its phase says so, or the roster carries an error.
+  bool get failed => member.phase == 'failed' || member.error != null;
+
+  /// Activity first, then a member-level failure, then how the latest closed
+  /// turn ended: `interrupted` (异常) only after an abnormal/forced end; a
+  /// quiet member with no failure counts as completed (never 未运行).
+  AgentRunState get state {
+    if (running) return AgentRunState.running;
+    if (failed) return AgentRunState.failed;
+    if (member.phase == 'provisioning') return AgentRunState.running;
+    return switch (timing?.lastTurnCompleted) {
+      false => AgentRunState.interrupted,
+      _ => AgentRunState.completed,
+    };
+  }
+
+  String get stateLabel {
+    if (running) return appL10n.commonRunning;
+    if (failed) return appL10n.stateAbnormal;
+    if (member.phase == 'provisioning') return appL10n.statePreparing;
+    return switch (timing?.lastTurnCompleted) {
+      false => appL10n.stateAbnormal,
+      _ => appL10n.commonCompleted,
+    };
+  }
 }
 
 /// [team]'s roster with each member's activity from the session list.
@@ -456,6 +561,7 @@ List<TeamMemberView> teamMembers(TeamSnapshot team, Map<String, SessionSummary> 
       running: sessions[m.id]?.running ?? false,
       model: sessions[m.id]?.projections.nextModel,
       mode: sessions[m.id]?.projections.subagentIdentity?.mode ?? SubagentMode.continuable,
+      timing: sessions[m.id]?.projections.subagentTiming,
     ),
 ];
 
@@ -548,13 +654,58 @@ final teamMessagesProvider = FutureProvider.autoDispose.family<TeamMessagesSnaps
 /// parent, then makes it current.
 void selectSubagent(WidgetRef ref, SubagentAddress address) {
   ref.read(activeConnectionProvider).value?.client.routeSubagent(address);
+  final parent = _parentForAddress(ref, address);
+  if (parent != null) ref.read(selectedSubagentParentProvider.notifier).remember(parent);
   ref.read(currentSessionProvider.notifier).select(address.childSessionId);
+}
+
+/// The parent facts for a child opened through [address], from the parent's
+/// catalog and title (the session list may not carry the child row itself).
+SubagentParent? _parentForAddress(WidgetRef ref, SubagentAddress address) {
+  final sessions = ref.read(hostSessionsProvider);
+  final parent = sessions[address.parentSessionId];
+  final child = sessions[address.childSessionId];
+  SubagentCatalogEntry? entry;
+  for (final e in parent?.projections.subagentCatalog ?? const []) {
+    if (e.id == address.childSessionId) entry = e;
+  }
+  if (parent == null && child == null && entry == null) return null;
+  final identity = child?.projections.subagentIdentity;
+  final label = entry?.label ?? identity?.label ?? child?.title?.trim();
+  final parentTitle = parent?.title?.trim();
+  return SubagentParent(
+    address: SubagentAddress(
+      parentSessionId: address.parentSessionId,
+      childSessionId: address.childSessionId,
+      mode: entry?.mode ?? address.mode,
+    ),
+    label: label == null || label.isEmpty ? appL10n.stateSubagent : label,
+    parentTitle: parentTitle == null || parentTitle.isEmpty ? appL10n.stateParentChat : parentTitle,
+  );
+}
+
+/// Finds the parent whose subagent catalog names [childId], for lists that
+/// omit subagent rows: used once on a navigation, not while building.
+SubagentParent? _findParentByCatalog(Map<String, SessionSummary> sessions, String childId) {
+  for (final parent in sessions.values) {
+    for (final e in parent.projections.subagentCatalog ?? const []) {
+      if (e.id != childId) continue;
+      final title = parent.title?.trim();
+      return SubagentParent(
+        address: SubagentAddress(parentSessionId: parent.sessionId, childSessionId: childId, mode: e.mode),
+        label: e.label == null || e.label!.isEmpty ? appL10n.stateSubagent : e.label!,
+        parentTitle: title == null || title.isEmpty ? appL10n.stateParentChat : title,
+      );
+    }
+  }
+  return null;
 }
 
 /// Opens [sessionId] (a root conversation, or a child the session list
 /// knows) in the chat.
 void selectConversation(WidgetRef ref, String sessionId) {
-  final parent = ref.read(subagentParentProvider(sessionId));
+  final parent = ref.read(subagentParentProvider(sessionId)) ??
+      _findParentByCatalog(ref.read(hostSessionsProvider), sessionId);
   if (parent != null) {
     selectSubagent(ref, parent.address);
   } else {

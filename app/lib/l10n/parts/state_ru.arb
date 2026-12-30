@@ -66,6 +66,8 @@
   "stateEngineDisconnected": "Движок отключён",
   "stateAgentError": "Ошибка",
   "stateNotRunning": "Не запущен",
+  "stateInterrupted": "Прервано",
+  "stateAbnormal": "Аномалия",
   "stateAgentOneShot": "Разовый",
   "stateAgentContinuable": "Продолжаемый",
   "stateAgentExternal": "Внешняя задача",

@@ -4365,6 +4365,11 @@ class L10nZh extends L10n {
   }
 
   @override
+  String botsInterruptedCount(int count) {
+    return '$count 个已中断';
+  }
+
+  @override
   String botsNestedCount(int count) {
     return '含 $count 个下级';
   }
@@ -4421,6 +4426,12 @@ class L10nZh extends L10n {
 
   @override
   String get botsTeamStandby => '都在待命';
+
+  @override
+  String get botsTeamAllDone => '全部完成';
+
+  @override
+  String get botsMembersInterrupted => '有成员被强制结束或中断';
 
   @override
   String get botsMembers => '成员';
@@ -5805,6 +5816,17 @@ class L10nZh extends L10n {
 
   @override
   String get botsTeamModeUnsupported => '这条连接还切换不了团队模式';
+
+  @override
+  String get botsMemberFilterAll => '全部';
+
+  @override
+  String get botsMemberSearchHint => '搜索成员';
+
+  @override
+  String botsTeamRunningOfTotal(int running, int total) {
+    return '$running 运行中 / 共 $total';
+  }
 
   @override
   String get brandXiaomi => '小米 / Redmi';
@@ -30221,6 +30243,12 @@ class L10nZh extends L10n {
 
   @override
   String get stateNotRunning => '未运行';
+
+  @override
+  String get stateInterrupted => '已中断';
+
+  @override
+  String get stateAbnormal => '异常';
 
   @override
   String get stateAgentOneShot => '一次性';

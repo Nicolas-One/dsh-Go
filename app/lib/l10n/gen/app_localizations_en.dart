@@ -4536,6 +4536,12 @@ class L10nEn extends L10n {
   }
 
   @override
+  String botsInterruptedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count interrupted', one: '1 interrupted');
+    return '$_temp0';
+  }
+
+  @override
   String botsNestedCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -4612,6 +4618,12 @@ class L10nEn extends L10n {
 
   @override
   String get botsTeamStandby => 'All on standby';
+
+  @override
+  String get botsTeamAllDone => 'All done';
+
+  @override
+  String get botsMembersInterrupted => 'A member was forced to stop or interrupted';
 
   @override
   String get botsMembers => 'Members';
@@ -6043,6 +6055,17 @@ class L10nEn extends L10n {
 
   @override
   String get botsTeamModeUnsupported => 'This connection can\'t switch team mode yet';
+
+  @override
+  String get botsMemberFilterAll => 'All';
+
+  @override
+  String get botsMemberSearchHint => 'Search members';
+
+  @override
+  String botsTeamRunningOfTotal(int running, int total) {
+    return '$running running / $total total';
+  }
 
   @override
   String get brandXiaomi => 'Xiaomi / Redmi';
@@ -31681,6 +31704,12 @@ class L10nEn extends L10n {
 
   @override
   String get stateNotRunning => 'Not running';
+
+  @override
+  String get stateInterrupted => 'Interrupted';
+
+  @override
+  String get stateAbnormal => 'Abnormal';
 
   @override
   String get stateAgentOneShot => 'One-shot';

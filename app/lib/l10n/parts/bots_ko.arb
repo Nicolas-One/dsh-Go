@@ -17,6 +17,7 @@
   "botsSubagentCount": "서브 에이전트 {count}개",
   "botsRunningCount": "{count}개 실행 중",
   "botsFailedCount": "{count}개 오류",
+  "botsInterruptedCount": "{count}개 중단됨",
   "botsNestedCount": "하위 에이전트 {count}개 포함",
   "botsBackToParent": "'{title}'(으)로 돌아가기",
   "botsTeamMemberCount": "에이전트 팀, 멤버 {count}명",
@@ -33,6 +34,8 @@
   "botsTeamEnable": "팀 켜기",
   "botsMembersWorking": "멤버 {count}명이 작업 중이에요",
   "botsTeamStandby": "모두 대기 중",
+  "botsTeamAllDone": "모두 완료",
+  "botsMembersInterrupted": "강제 종료되거나 중단된 멤버가 있습니다",
   "botsMembers": "멤버",
   "botsTasks": "작업",
   "botsTeamRecordUnreadable": "팀 기록 중 한 항목을 읽지 못했어요",
@@ -442,5 +445,8 @@
   "botsTeamModeTurnOff": "팀 모드 끄기",
   "botsTeamModeOffDone": "팀 모드를 껐어요. 팀원과 작업은 그대로 남아 있어요",
   "botsTeamModeFailed": "전환하지 못했어요. 다시 시도해 주세요",
-  "botsTeamModeUnsupported": "이 연결에서는 아직 팀 모드를 전환할 수 없어요"
+  "botsTeamModeUnsupported": "이 연결에서는 아직 팀 모드를 전환할 수 없어요",
+  "botsMemberFilterAll": "전체",
+  "botsMemberSearchHint": "멤버 검색",
+  "botsTeamRunningOfTotal": "{running} 실행 중 / 총 {total}"
 }

@@ -22,6 +22,7 @@ import '../chat/support/harness.dart' show FixedSession, fakeConnection, testCat
 import '../plugins/support/fake_plugin_host.dart' show FakePluginCarrier, fakeHost;
 import '../providers/support.dart' show goldenTall, settle;
 import '../shell/golden_harness.dart' show goldenApp, loadGoldenFonts;
+import 'package:dsh_app/ui/agents/agent_widgets.dart' show AgentRow;
 import 'support.dart';
 
 List<Override> _overrides({
@@ -70,13 +71,50 @@ void main() {
 
   testWidgets('roster: roles, states, the current conversation tagged', (tester) async {
     await _pump(tester, team: sampleTeam());
-    expect(find.text('lead'), findsOneWidget);
-    expect(find.text('reviewer'), findsOneWidget);
+    // Titles name the task; the second line keeps the member name and model.
+    expect(find.textContaining('lead'), findsOneWidget);
+    expect(find.textContaining('reviewer'), findsOneWidget);
     expect(find.text('tester'), findsOneWidget);
+    expect(find.text('审查改动'), findsOneWidget);
+    expect(find.text('补连点的测试'), findsOneWidget);
+    expect(find.textContaining('V41 Flash'), findsOneWidget);
     expect(find.text('当前'), findsOneWidget);
     expect(find.textContaining('负责人'), findsOneWidget);
-    expect(find.text('运行中'), findsOneWidget);
+    // The filter segment also says 运行中; the running member's row is the one in a chip.
+    expect(find.descendant(of: find.byType(AgentRow), matching: find.text('运行中')), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-member-filter')), findsOneWidget);
+    expect(find.byKey(const ValueKey('team-member-search')), findsOneWidget);
     expect(find.text('1 位成员在工作'), findsOneWidget);
+  });
+
+  testWidgets('roster filters and searches members', (tester) async {
+    await _pump(tester, team: sampleTeam());
+    final filter = find.byKey(const ValueKey('team-member-filter'));
+    // Running: the Lead (team working) and the running tester; reviewer is done.
+    await tester.tap(find.descendant(of: filter, matching: find.text('运行中')));
+    await settle(tester);
+    expect(find.textContaining('lead'), findsOneWidget);
+    expect(find.text('tester'), findsOneWidget);
+    expect(find.textContaining('reviewer'), findsNothing);
+    // Completed: only the finished reviewer.
+    await tester.tap(find.descendant(of: filter, matching: find.text('已完成')));
+    await settle(tester);
+    expect(find.textContaining('reviewer'), findsOneWidget);
+    expect(find.textContaining('lead'), findsNothing);
+    // Abnormal: nobody here.
+    await tester.tap(find.descendant(of: filter, matching: find.text('异常')));
+    await settle(tester);
+    expect(find.text('没有找到'), findsOneWidget);
+    // All, then search by name.
+    await tester.tap(find.descendant(of: filter, matching: find.text('全部')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('team-member-search')), 'test');
+    await settle(tester);
+    expect(find.text('tester'), findsOneWidget);
+    expect(find.textContaining('lead'), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('team-member-search')), 'zzz');
+    await settle(tester);
+    expect(find.text('没有找到'), findsOneWidget);
   });
 
   testWidgets('a teammate opens its conversation through the Lead', (tester) async {
@@ -159,7 +197,7 @@ void main() {
     expect(find.text('这个对话没开团队模式'), findsOneWidget);
     expect(find.textContaining('之前的队友和任务都还在'), findsOneWidget);
     expect(find.text('开启团队模式'), findsOneWidget);
-    expect(find.text('reviewer'), findsNothing);
+    expect(find.textContaining('reviewer'), findsNothing);
   });
 
   group('DSH 0.3: switching team mode', () {
@@ -262,4 +300,21 @@ void main() {
     () => const TeamPage(),
     overrides: () => _overrides(installed: FakeInstalled([teamBundleOff])),
   );
+
+  testWidgets('a large roster builds only the rows on screen', (tester) async {
+    final base = sampleTeam();
+    final team = TeamSnapshot(
+      enabled: base.enabled,
+      members: [
+        base.members.first,
+        for (var i = 0; i < 300; i++) TeamMember(id: 'm-$i', name: 'member-$i', lead: false, phase: 'active'),
+      ],
+      tasks: base.tasks,
+    );
+    await _pump(tester, team: team);
+    expect(find.byType(AgentRow), findsWidgets);
+    expect(find.byType(AgentRow).evaluate().length, lessThan(40));
+    expect(find.text('member-0'), findsOneWidget);
+  });
+
 }

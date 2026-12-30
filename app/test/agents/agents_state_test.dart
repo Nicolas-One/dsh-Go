@@ -26,7 +26,8 @@ void main() {
     test('catalog order, states, modes and the nested child', () {
       final nodes = buildLineage(parentId, sampleAgentSessions());
       expect(nodes.map((n) => n.label), ['审查改动', '补连点的测试', '查 CI 日志']);
-      expect(nodes.map((n) => n.state), [AgentRunState.completed, AgentRunState.running, AgentRunState.failed]);
+      expect(nodes.map((n) => n.state), [AgentRunState.completed, AgentRunState.running, AgentRunState.interrupted]);
+      expect(nodes[2].state.label, '异常');
       expect(nodes[2].mode, SubagentMode.oneShot);
       expect(nodes.first.title, 'Review the login fix');
       expect(nodes.first.timing!.total, const Duration(seconds: 83));
@@ -106,6 +107,8 @@ void main() {
       expect(agents.running, 1);
       expect(agents.hasTeam, isFalse);
       expect(agents.isEmpty, isFalse);
+      // One child was forced to stop: it dominates the aggregate.
+      expect(agents.status, AgentTeamStatus.interrupted);
     });
 
     test('a child: breadcrumb to its parent, its own children', () {
@@ -125,6 +128,7 @@ void main() {
       expect(lead.leadId, parentId);
       expect(lead.team!.teammates, hasLength(2));
       expect(lead.team!.teammates.map((m) => m.name), ['reviewer', 'tester']);
+      expect(lead.status, AgentTeamStatus.working);
       final mate = container.read(headerAgentsProvider(testsId));
       expect(mate.leadId, parentId);
     });
@@ -150,6 +154,7 @@ void main() {
         expect(header.leadId, parentId);
         expect(header.children, 2);
         expect(header.running, 1);
+        expect(header.status, AgentTeamStatus.working);
         final board = header.team!;
         expect(board.members.map((m) => m.name), ['lead', 'tester', '审查']);
         expect(board.teammates.map((m) => m.id), [testsId, reviewerId]);
@@ -171,6 +176,109 @@ void main() {
       expect(container.read(headerAgentsProvider('other')).isEmpty, isTrue);
       expect(_container(const {}).read(headerAgentsProvider(parentId)).isEmpty, isTrue);
     });
+
+    test('aggregate: all completed green, an unfinished member yellow, a forced stop red', () {
+      Map<String, SessionSummary> variant({
+        required bool testerRunning,
+        required bool? testerCompleted,
+        required bool? brokenCompleted,
+      }) {
+        final sessions = sampleAgentSessions();
+        sessions[testsId] = sessions[testsId]!.copyWith(
+          running: testerRunning,
+          projections: sessions[testsId]!.projections.withValue('subagentTiming', {
+            'settledMs': 0,
+            'lastTurnCompleted': ?testerCompleted,
+          }, 11),
+        );
+        if (brokenCompleted != null) {
+          sessions[brokenId] = sessions[brokenId]!.copyWith(
+            projections: sessions[brokenId]!.projections.withValue('subagentTiming', {
+              'settledMs': 12000,
+              'lastTurnCompleted': brokenCompleted,
+            }, 11),
+          );
+        }
+        return sessions;
+      }
+
+      // Every child finished normally and the Lead is quiet.
+      final done = _container(variant(testerRunning: false, testerCompleted: true, brokenCompleted: true));
+      expect(done.read(headerAgentsProvider(parentId)).status, AgentTeamStatus.completed);
+      // One child still running.
+      final running = _container(variant(testerRunning: true, testerCompleted: null, brokenCompleted: true));
+      expect(running.read(headerAgentsProvider(parentId)).status, AgentTeamStatus.working);
+      // In the ordinary lineage a child with no closed turn is still unfinished.
+      final fresh = _container(variant(testerRunning: false, testerCompleted: null, brokenCompleted: true));
+      expect(fresh.read(headerAgentsProvider(parentId)).status, AgentTeamStatus.working);
+      // A forced stop dominates even while another child runs.
+      final cut = _container(variant(testerRunning: true, testerCompleted: null, brokenCompleted: false));
+      expect(cut.read(headerAgentsProvider(parentId)).status, AgentTeamStatus.interrupted);
+      // The header capsule only aggregates members: a Lead still running does
+      // not change it (the roster page shows the Lead's own state).
+      final leadRunning = variant(testerRunning: false, testerCompleted: true, brokenCompleted: true);
+      leadRunning[parentId] = leadRunning[parentId]!.copyWith(running: true);
+      expect(_container(leadRunning).read(headerAgentsProvider(parentId)).status, AgentTeamStatus.completed);
+    });
+
+    test('a roster header ignores the Lead while every member finished', () {
+      final sessions = sampleAgentSessions(withTeam: true);
+      sessions[testsId] = sessions[testsId]!.copyWith(
+        running: false,
+        projections: sessions[testsId]!.projections.withValue('subagentTiming', {
+          'settledMs': 12000,
+          'lastTurnCompleted': true,
+        }, 11),
+      );
+      final lead = sessions[parentId]!;
+      final quiet = lead.copyWith(
+        running: false,
+        projections: lead.projections.withValue('agentTeam', {
+          'enabled': true,
+          'members': [
+            for (final m in lead.projections.agentTeam!.members)
+              {'id': m.id, 'name': m.name, 'role': m.lead ? 'lead' : 'teammate', 'phase': m.phase},
+          ],
+          'tasks': [],
+        }, 12),
+      );
+      expect(_container({...sessions, parentId: quiet}).read(headerAgentsProvider(parentId)).status, AgentTeamStatus.completed);
+      expect(_container({...sessions, parentId: lead.copyWith(running: true)}).read(headerAgentsProvider(parentId)).status, AgentTeamStatus.completed);
+    });
+  });
+
+  group('navigation', () {
+    test('a child missing from the session list uses the remembered parent', () {
+      final sessions = sampleAgentSessions();
+      sessions.remove(testsId);
+      final container = _container(sessions);
+      expect(container.read(subagentParentProvider(testsId)), isNull);
+      container.read(selectedSubagentParentProvider.notifier).remember(
+        const SubagentParent(
+          address: SubagentAddress(parentSessionId: parentId, childSessionId: testsId, mode: SubagentMode.continuable),
+          label: '补连点的测试',
+          parentTitle: '修复登录重复提交',
+        ),
+      );
+      final parent = container.read(subagentParentProvider(testsId));
+      expect(parent?.label, '补连点的测试');
+      expect(parent?.parentTitle, '修复登录重复提交');
+    });
+  });
+
+  group('aggregate', () {
+    test('only every member completed with a quiet Lead is completed', () {
+      expect(teamStatusOf(const []), isNull);
+      expect(teamStatusOf(const [], leadRunning: true), AgentTeamStatus.working);
+      expect(teamStatusOf(const [AgentRunState.completed, AgentRunState.completed]), AgentTeamStatus.completed);
+      expect(teamStatusOf(const [AgentRunState.completed], leadRunning: true), AgentTeamStatus.working);
+      expect(teamStatusOf(const [AgentRunState.completed, AgentRunState.idle]), AgentTeamStatus.working);
+      expect(teamStatusOf(const [AgentRunState.completed, AgentRunState.running]), AgentTeamStatus.working);
+      expect(teamStatusOf(const [AgentRunState.interrupted, AgentRunState.running]), AgentTeamStatus.interrupted);
+      expect(teamStatusOf(const [AgentRunState.failed, AgentRunState.completed]), AgentTeamStatus.interrupted);
+      expect(AgentTeamStatus.completed.label, '全部完成');
+      expect(AgentTeamStatus.interrupted.label, '有成员被强制结束或中断');
+    });
   });
 
   group('team', () {
@@ -179,19 +287,41 @@ void main() {
       expect(members.map((m) => m.member.name), ['lead', 'reviewer', 'tester']);
       expect(members[2].running, isTrue);
       expect(members[2].stateLabel, '运行中');
-      expect(members[1].state, AgentRunState.idle);
+      expect(members[1].state, AgentRunState.completed);
+      expect(members[1].stateLabel, '已完成');
+      expect(members[1].timing!.lastTurnCompleted, isTrue);
       expect(members[1].model!.model, 'deepseek-flash');
+      // No timing yet: a quiet member still reads as completed, never 未运行.
+      const quiet = TeamMemberView(
+        member: TeamMember(id: 'q', name: 'q', lead: false, phase: 'active'),
+        running: false,
+      );
+      expect(quiet.state, AgentRunState.completed);
+      expect(quiet.stateLabel, '已完成');
       const failed = TeamMemberView(
         member: TeamMember(id: 'f', name: 'f', lead: false, phase: 'failed', error: 'no model'),
         running: false,
       );
       expect(failed.state, AgentRunState.failed);
-      expect(failed.stateLabel, '失败');
+      expect(failed.stateLabel, '异常');
+      const errored = TeamMemberView(
+        member: TeamMember(id: 'e', name: 'e', lead: false, phase: 'active', error: 'boom'),
+        running: false,
+      );
+      expect(errored.state, AgentRunState.failed);
+      const cut = TeamMemberView(
+        member: TeamMember(id: 'i', name: 'i', lead: false, phase: 'active'),
+        running: false,
+        timing: SubagentTiming(settled: Duration(seconds: 5), lastTurnCompleted: false),
+      );
+      expect(cut.state, AgentRunState.interrupted);
+      expect(cut.stateLabel, '异常');
       const provisioning = TeamMemberView(
         member: TeamMember(id: 'p', name: 'p', lead: false, phase: 'provisioning'),
         running: false,
       );
       expect(provisioning.stateLabel, '准备中');
+      expect(provisioning.state, AgentRunState.running);
     });
 
     test('tasks parse with readiness and owners', () {
